@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Choose a new password · MotoTrack</title><link rel="icon" href="app/icon-192.png"><link rel="stylesheet" href="style.css"></head>
+<body><header class="site"><a href="index.html"><i></i>MotoTrack</a></header><main>
+<h1>Choose a new password</h1>
+<div id="box">
+  <p id="bad" class="err" hidden>This link is not valid any more. Go back to the app, tap “Forgot password?” and ask for a new link.</p>
+  <form id="f" hidden novalidate>
+    <label for="p1">New password (at least 8 characters)</label><input id="p1" type="password" autocomplete="new-password">
+    <label for="p2">Type it again</label><input id="p2" type="password" autocomplete="new-password">
+    <p id="msg" role="alert" class="err"></p>
+    <button class="btn" id="go" type="submit">Save new password</button>
+  </form>
+  <p id="done" class="ok" hidden>Your password is changed. Open the MotoTrack app and sign in with it.</p>
+</div>
+</main><footer><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Use</a><a href="support.html">Support</a></footer>
+<script src="app/config.js"></script>
+<script>
+(function () {
+  var cfg = window.MOTOTRACK_CONFIG || {};
+  var hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  var token = hash.get('access_token');
+  var type = hash.get('type');
+  var errCode = hash.get('error_code');
+  history.replaceState(null, '', location.pathname); // do not leave the token in the address bar
+  var $ = function (id) { return document.getElementById(id); };
+  if (!token || type !== 'recovery' || errCode || !cfg.supabaseUrl) { $('bad').hidden = false; return; }
+  $('f').hidden = false;
+  $('f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var a = $('p1').value, b = $('p2').value, msg = $('msg');
+    msg.textContent = '';
+    if (a.length < 8) { msg.textContent = 'Choose a password with at least 8 characters.'; return; }
+    if (a !== b) { msg.textContent = 'The two passwords are not the same.'; return; }
+    $('go').disabled = true;
+    var headers = { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + token };
+    fetch(cfg.supabaseUrl.replace(/\/+$/, '') + '/auth/v1/user', { method: 'PUT', headers: headers, body: JSON.stringify({ password: a }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (r) {
+        if (r.ok) { $('f').hidden = true; $('done').hidden = false; return; }
+        var m = String((r.j && (r.j.msg || r.j.message)) || '');
+        msg.textContent = /same/i.test(m) ? 'Choose a password you have not used before.' : /weak|short|least/i.test(m) ? 'Choose a longer password.' : /expired|invalid|jwt/i.test(m) ? 'This link has expired. Ask the app for a new one.' : 'Could not save the password. Try again.';
+        $('go').disabled = false;
+      })
+      .catch(function () { msg.textContent = 'Cannot reach the server. Check your connection and try again.'; $('go').disabled = false; });
+  });
+})();
+</script></body></html>
