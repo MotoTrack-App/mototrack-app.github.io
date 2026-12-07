@@ -369,6 +369,20 @@ input[type='range'] { width: 100%; accent-color: var(--acc); min-height: 32px; }
 .exnum { width: 26px; height: 26px; flex: none; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; background: var(--acc-soft); color: var(--acc-text); }
 .exnum .ico { width: 15px; height: 15px; }
 
+/* Plan badges and plan cards */
+.proBadge.gold { color: #1a1300; background: linear-gradient(135deg, #f7d774, #d4a017); }
+.proBadge.diamond { color: #001a24; background: linear-gradient(135deg, #b9f2ff, #5cc8e8); }
+.plancard { border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; background: var(--card); }
+.plancard.gold { border-color: rgba(212, 160, 23, 0.55); }
+.plancard.diamond { border-color: rgba(92, 200, 232, 0.6); }
+.plancard.hl { box-shadow: 0 0 0 2px var(--acc); }
+.plancard .planname { font-family: var(--font-d); font-size: 22px; font-weight: 700; }
+.plancard.gold .planname { color: #e8b923; }
+.plancard.diamond .planname { color: #7fd8f0; }
+.plancard .planprice { font-weight: 700; }
+.plancard ul { margin: 8px 0 12px 18px; padding: 0; }
+.plancard li { margin: 3px 0; }
+
 </style>
 </head>
 <body>
@@ -5900,48 +5914,61 @@ function printHtml(html) {
 
 
 // ---- entitlements.js
-// Plans: what the free plan includes, what Pro adds, and the pure checks the screens use.
-// The database enforces the bike limit and the trip-history limit (supabase/migrations/20260201000000_pro.sql);
-// the checks here keep the screens honest and show the upgrade sheet before a save is attempted.
+// Plans: what the free plan includes, what Gold and Diamond add, and the pure checks the screens use.
+// The database enforces the bike limit and the trip-history limit (supabase/migrations/20260201000000_pro.sql and
+// 20260401000000_tiers.sql); the checks here keep the screens honest and show the upgrade sheet before a save is attempted.
+//
+// Names in the code: "pro" means "any paid plan" (Gold or Diamond), so isPro() and PRO_REQUIRED kept their names.
+// "tier" says which: 'free' | 'gold' | 'diamond'. Diamond includes everything in Gold.
 
 const FREE_BIKE_LIMIT = 1;
 
-// Pro is one monthly Google Play subscription. This is the price shown until the store reports the exact local price,
-// and it is what the Play Console subscription must be set to ($3.00 per month).
-const PRO_PRICE_TEXT = '$3.00';
-const PRO_PERIOD_TEXT = 'month';
+// Two monthly Google Play subscriptions. These prices are shown until the store reports the exact local price,
+// and they are what the Play Console subscriptions must be set to.
+const PLANS = {
+  gold: { key: 'gold', name: 'MotoTrack Gold', short: 'Gold', price: '$5.00', product: 'mototrack_gold' },
+  diamond: { key: 'diamond', name: 'MotoTrack Diamond', short: 'Diamond', price: '$8.00', product: 'mototrack_diamond' },
+};
+const PLAN_PERIOD_TEXT = 'month';
+const TIER_RANK = { free: 0, gold: 1, diamond: 2 };
+const tierAtLeast = (have, need) => (TIER_RANK[have] || 0) >= (TIER_RANK[need] || 0);
 
-// The paywall lists these, in this order.
+// The paywall lists these, in this order. tier = the cheapest plan that has it.
 const PRO_PERKS = [
-  { key: 'bikes', title: 'Your whole garage', text: 'Track as many bikes as you own. The free plan tracks one.' },
-  { key: 'lean', title: 'Lean angle', text: 'See your estimated maximum lean on every ride.' },
-  { key: 'history', title: 'Trip history and route maps', text: 'Every ride saved with its route, plus your personal records.' },
-  { key: 'explore', title: 'Ride finder', text: 'Twisty roads, photo spots, gravel roads and day loops near you, with directions in Google Maps.' },
-  { key: 'themes', title: 'Themes and accent colors', text: 'Make the app look the way you like.' },
-  { key: 'export', title: 'Service history export', text: 'A CSV file and a printable report for the shop or a buyer.' },
-  { key: 'badge', title: 'Pro badge', text: 'A small PRO mark next to your name.' },
-  { key: 'noads', title: 'No ads', text: 'There are no ads in MotoTrack today. If ads ever arrive, Pro will hide them.' },
+  { key: 'bikes', tier: 'gold', title: 'Your whole garage', text: 'Track as many bikes as you own. The free plan tracks one.' },
+  { key: 'lean', tier: 'gold', title: 'Lean angle', text: 'See your estimated maximum lean on every ride.' },
+  { key: 'history', tier: 'gold', title: 'Trip history and route maps', text: 'Every ride saved with its route, plus your personal records.' },
+  { key: 'themes', tier: 'gold', title: 'Themes and accent colors', text: 'Make the app look the way you like.' },
+  { key: 'export', tier: 'gold', title: 'Service history export', text: 'A CSV file and a printable report for the shop or a buyer.' },
+  { key: 'badge', tier: 'gold', title: 'Plan badge', text: 'A GOLD or DIAMOND mark next to your name.' },
+  { key: 'noads', tier: 'gold', title: 'No ads', text: 'There are no ads in MotoTrack today. If ads ever arrive, Gold and Diamond hide them.' },
+  { key: 'explore', tier: 'diamond', title: 'Explore ride finder', text: 'Twisty roads, photo spots, gravel roads and day loops near you, with directions in Google Maps.' },
 ];
+// Which plan a feature needs.
+const featureTier = (feature) => (PRO_PERKS.find((p) => p.key === feature) || {}).tier || 'gold';
 
 const FEATURE_TITLES = {
-  bikes: 'More than one bike is a Pro feature',
-  themes: 'Themes and accent colors are a Pro feature',
-  lean: 'Lean angle is a Pro feature',
-  history: 'Trip history is a Pro feature',
-  explore: 'The ride finder is a Pro feature',
-  export: 'Service history export is a Pro feature',
-  general: 'MotoTrack Pro',
+  bikes: 'More than one bike is part of MotoTrack Gold',
+  themes: 'Themes and accent colors are part of MotoTrack Gold',
+  lean: 'Lean angle is part of MotoTrack Gold',
+  history: 'Trip history is part of MotoTrack Gold',
+  explore: 'Explore is part of MotoTrack Diamond',
+  export: 'Service history export is part of MotoTrack Gold',
+  general: 'MotoTrack Gold and Diamond',
 };
 
-// raw = what the server returned: {plan:'free'} or {plan:'pro', source, expires}
+// raw = what the server returned: {plan:'free'} or {plan:'pro', tier, source, expires}.
+// A server that does not send a tier yet (before the plans update) means Diamond: that is what such rows become.
 function normEntitlement(raw) {
-  if (!raw || typeof raw !== 'object' || raw.plan !== 'pro') return { plan: 'free', source: null, expires: null };
+  if (!raw || typeof raw !== 'object' || raw.plan !== 'pro') return { plan: 'free', tier: 'free', source: null, expires: null };
   const source = ['owner', 'comp', 'google_play', 'app_store'].includes(raw.source) ? raw.source : 'comp';
+  const tier = raw.tier === 'gold' ? 'gold' : 'diamond';
   const exp = raw.expires ? Date.parse(raw.expires) : null;
-  return { plan: 'pro', source, expires: Number.isFinite(exp) ? exp : null };
+  return { plan: 'pro', tier, source, expires: Number.isFinite(exp) ? exp : null };
 }
 
 const isProEntitlement = (ent, nowMs = Date.now()) => !!ent && ent.plan === 'pro' && (ent.expires == null || ent.expires > nowMs);
+const entTier = (ent, nowMs = Date.now()) => (isProEntitlement(ent, nowMs) ? (ent.tier === 'gold' ? 'gold' : 'diamond') : 'free');
 
 const realBikeCount = (bikes) => (bikes || []).filter((b) => !b.demo).length;
 
@@ -5951,18 +5978,19 @@ const canAddBike = (pro, bikes) => pro || realBikeCount(bikes) < FREE_BIKE_LIMIT
 const isProRequiredError = (e) => !!e && /PRO_REQUIRED/.test(String(e.message || e));
 
 function describePlan(ent, nowMs = Date.now()) {
-  if (!isProEntitlement(ent, nowMs)) return { label: 'Free', detail: 'One bike, trip basics.' };
+  const tier = entTier(ent, nowMs);
+  if (tier === 'free') return { tier, label: 'Free', detail: 'One bike, trip basics.' };
   const why = { owner: 'Owner', comp: 'Included for you', google_play: 'Monthly subscription', app_store: 'Subscription' }[ent.source] || 'Included';
   const until = ent.expires ? (ent.source === 'google_play' ? `, paid through ${new Date(ent.expires).toISOString().slice(0, 10)}` : ` until ${new Date(ent.expires).toISOString().slice(0, 10)}`) : '';
-  return { label: 'Pro', detail: `${why}${until}` };
+  return { tier, label: PLANS[tier].short, detail: `${why}${until}` };
 }
 
 
 // ---- billing.js
-// Selling MotoTrack Pro. A web page cannot take Google Play payments, so the Android app does it: this file asks the
+// Selling MotoTrack Gold and Diamond. A web page cannot take Google Play payments, so the Android app does it: this file asks the
 // app to show the price, start the purchase, restore it, or open "Manage subscription", and hears the answer.
 // In a normal browser (or an app build with billing not set up) billingAvailable() is false and none of this does anything.
-// Whether someone is Pro is never decided here: the server switches Pro on after Google Play confirms the payment
+// Which plan someone has is never decided here: the server switches it on after Google Play confirms the payment
 // (see supabase/functions/revenuecat-webhook), and the page then asks the server (loadEntitlement).
 
 
@@ -5985,10 +6013,10 @@ function billingForget() {
 }
 
 // Ask the app to do something and wait for its answer: 'price' | 'buy' | 'restore' | 'manage'.
-// Resolves to { ok, ...details }; never rejects. A purchase waits up to five minutes (the person is in Google's screen).
+// extra is sent along (for 'buy': { plan: 'gold' | 'diamond' }). Resolves to { ok, ...details }; never rejects. A purchase waits up to five minutes (the person is in Google's screen).
 const ASK_TIMEOUT = { price: 20000, buy: 300000, restore: 60000, manage: 10000 };
 let askSeq = 0;
-function billingAsk(op) {
+function billingAsk(op, extra = {}) {
   if (!billingAvailable()) return Promise.resolve({ ok: false, error: 'unavailable' });
   const id = ++askSeq;
   return new Promise((resolve) => {
@@ -5997,19 +6025,23 @@ function billingAsk(op) {
     const on = (e) => { const d = e && e.detail; if (d && d.id === id) finish(d); };
     const timer = setTimeout(() => finish({ ok: false, error: 'timeout' }), ASK_TIMEOUT[op] || 30000);
     window.addEventListener('mt-billing', on);
-    if (!nativePost({ type: 'billing', op, id })) finish({ ok: false, error: 'unavailable' });
+    if (!nativePost({ ...extra, type: 'billing', op, id })) finish({ ok: false, error: 'unavailable' });
   });
 }
 
-// "$3.00 / month". The store's own price string (with the local currency) wins once the app has reported it.
-const priceLine = (offer) => `${(offer && typeof offer.priceString === 'string' && offer.priceString) || PRO_PRICE_TEXT} / ${PRO_PERIOD_TEXT}`;
+// "$5.00 / month". The store's own price string (with the local currency) wins once the app has reported it.
+// prices = { gold: '$5.00', diamond: '$8.00' } as the app reported them (or nothing yet).
+const priceLine = (prices, plan) => {
+  const own = prices && typeof prices[plan] === 'string' && prices[plan];
+  return `${own || PLANS[plan].price} / ${PLAN_PERIOD_TEXT}`;
+};
 
 // What to tell the rider when something did not work. null = say nothing (they backed out on purpose).
 function billingErrorText(code) {
   switch (code) {
     case 'cancelled': return null;
     case 'network': return 'No internet connection. Check it and try again.';
-    case 'not-available': return 'Google Play could not load MotoTrack Pro just now. Try again in a minute.';
+    case 'not-available': return 'Google Play could not load the MotoTrack plans just now. Try again in a minute.';
     case 'already-owned': return 'You already have this subscription on your Google account. Tap “Restore purchase”.';
     case 'not-signed-in': return 'Sign in to MotoTrack first, then subscribe.';
     case 'timeout': return 'Google Play did not answer. If you were charged, tap “Restore purchase”.';
@@ -6037,7 +6069,7 @@ async function waitUntil(check, { tries = 12, delayMs = 2500, sleep = (ms) => ne
 // The rules (they keep ads out of the way, and they keep AdMob's placement policy happy):
 //   * only on the Home and Maintenance screens, and only once the rider has at least one bike
 //   * never while a ride is being recorded, never over a pop-up sheet, never during sign-in or first-time setup
-//   * never for Pro members, and not before the server has said which plan this account has
+//   * never for Gold or Diamond members, and not before the server has said which plan this account has
 //   * never in the website or the iPhone app, and never unless the app was built with ads switched on
 // In a normal browser, or in an app build with ads off, every call here does nothing.
 
@@ -6100,11 +6132,11 @@ function adsReset() { shown = null; privacy = false; }
 const adsPrivacyRequired = () => adsAvailable() && privacy;
 function adsPrivacyOptions() { return nativePost({ type: 'ads', op: 'privacy' }); }
 
-// What the Pro screen says about ads.
+// What the plans screen says about ads.
 function adsPerkText() {
   return adsAvailable()
-    ? 'Free accounts see one small banner ad on the Home and Maintenance screens in the Android app. Pro hides it.'
-    : 'There are no ads in MotoTrack today. If ads ever arrive, Pro will hide them.';
+    ? 'Free accounts see one small banner ad on the Home and Maintenance screens in the Android app. Gold and Diamond hide it.'
+    : 'There are no ads in MotoTrack today. If ads ever arrive, Gold and Diamond hide them.';
 }
 
 
@@ -6445,7 +6477,7 @@ const tripIsWorthSaving = (s) => !!s && s.distM >= 150 && s.movingMs >= 30000;
 
 
 // ---- explore.js
-// Ride finder math (Pro): finds twisty roads, photo spots and legal gravel roads near the rider in OpenStreetMap data,
+// Ride finder math (Diamond): finds twisty roads, photo spots and legal gravel roads near the rider in OpenStreetMap data,
 // plans a day loop, and makes Google Maps links that give the turn-by-turn directions. Nothing here touches the
 // browser except exploreFetch (which is handed its fetch), so the tests feed it sample map data.
 //
@@ -6843,7 +6875,7 @@ function exploreCacheClear(store) {
 
 
 // ---- svcexport.js
-// Service history export (a Pro feature): the rows, a CSV file, and a printable report for the shop or a buyer.
+// Service history export (a Gold feature): the rows, a CSV file, and a printable report for the shop or a buyer.
 
 
 // Entries for one bike, oldest first. Starting points the rider typed in ("last done on...") are included and labeled,
@@ -7168,8 +7200,11 @@ function timeAgo(ts, now = Date.now()) {
   return fmtDate(tsToYmd(ts), false);
 }
 
-// A small PRO mark. The server decides who has it (it is set on the public rider card), so it cannot be faked.
-const proBadge = (uid) => (typeof proBadgeFor === 'function' && proBadgeFor(uid) ? ' <span class="proBadge" title="MotoTrack Pro">PRO</span>' : '');
+// A small GOLD or DIAMOND mark. The server decides who has it (it is set on the public rider card), so it cannot be faked.
+const proBadge = (uid) => {
+  const t = typeof proBadgeFor === 'function' ? proBadgeFor(uid) : '';
+  return t ? ` <span class="proBadge ${t}" title="MotoTrack ${t === 'gold' ? 'Gold' : 'Diamond'}">${t === 'gold' ? 'GOLD' : 'DIAMOND'}</span>` : '';
+};
 
 
 // ---- state.js
@@ -7219,29 +7254,38 @@ const legalLinks = () => {
 };
 const needsSignIn = () => S.mode === 'supabase' && !(S.client && S.client.session);
 
-// ---------------------------------------------------------------- plan (free or Pro)
+// ---------------------------------------------------------------- plan (free, Gold or Diamond)
 const PLAN_KEY = 'mototrack.plan';
-const cachedPlanIsPro = () => { try { return localStorage.getItem(PLAN_KEY) === 'pro'; } catch (e) { return false; } };
-const rememberPlan = (pro) => { try { if (pro === null) localStorage.removeItem(PLAN_KEY); else localStorage.setItem(PLAN_KEY, pro ? 'pro' : 'free'); } catch (e) { /* not critical */ } };
+// the plan remembered from the last time the server answered: 'free' | 'gold' | 'diamond' ('pro' from older versions = diamond)
+const cachedTier = () => { try { const v = localStorage.getItem(PLAN_KEY); return v === 'gold' ? 'gold' : v === 'diamond' || v === 'pro' ? 'diamond' : 'free'; } catch (e) { return 'free'; } };
+const rememberPlan = (tier) => { try { if (tier === null) localStorage.removeItem(PLAN_KEY); else localStorage.setItem(PLAN_KEY, tier); } catch (e) { /* not critical */ } };
 // Local and Claude-beta modes have no accounts to charge, so everything is open there.
-function isPro() {
-  if (S.mode !== 'supabase') return true;
-  if (S.ent) return isProEntitlement(S.ent);
-  return cachedPlanIsPro(); // until the server answers, so the first screen does not flash the free look
+function myTier() {
+  if (S.mode !== 'supabase') return 'diamond';
+  if (S.ent) return entTier(S.ent);
+  return cachedTier(); // until the server answers, so the first screen does not flash the free look
 }
+// any paid plan (Gold or Diamond)
+function isPro() { return myTier() !== 'free'; }
+function isDiamond() { return myTier() === 'diamond'; }
 async function loadEntitlement() {
   if (S.mode !== 'supabase' || !S.client || !S.client.session) { S.ent = null; return; }
   try {
     S.ent = normEntitlement(await S.client.rpc('my_entitlement', {}));
-    rememberPlan(isProEntitlement(S.ent));
+    rememberPlan(entTier(S.ent));
     billingIdentify(S.uid); // the Android app links its Google Play purchases to this account
   } catch (e) {
     console.warn('[mototrack] plan lookup failed', e && e.message);
-    if (!S.ent) S.ent = { plan: cachedPlanIsPro() ? 'pro' : 'free', source: null, expires: null };
+    if (!S.ent) { const t = cachedTier(); S.ent = t === 'free' ? { plan: 'free', tier: 'free', source: null, expires: null } : { plan: 'pro', tier: t, source: null, expires: null }; }
   }
 }
-// the mark only means something when there is a real plan behind it, so the offline/local mode shows none
-const proBadgeFor = (uid) => (uid === S.uid ? S.mode === 'supabase' && isPro() : !!(S.riders[uid] && S.riders[uid].pro));
+// The badge: '' | 'gold' | 'diamond'. It only means something when there is a real plan behind it, so the
+// offline/local mode shows none. Rider cards from before the plans update have pro:true and no tier: Diamond.
+const proBadgeFor = (uid) => {
+  if (uid === S.uid) return S.mode === 'supabase' && isPro() ? myTier() : '';
+  const r = S.riders[uid];
+  return r && r.pro ? (r.tier === 'gold' ? 'gold' : 'diamond') : '';
+};
 
 function attachSession() {
   S.uid = S.client.userId;
@@ -7848,7 +7892,7 @@ async function patchSettings(patch, { public: needsPublic = false } = {}) {
 // ---------------------------------------------------------------- appearance
 // Stored with the private settings, so it follows the rider to every device. A copy in this browser paints the first frame.
 function currentAppearance() {
-  // Themes are a Pro feature. A free account always sees the standard look; its saved choice comes back with Pro.
+  // Themes are a Gold feature. A free account always sees the standard look; its saved choice comes back with a paid plan.
   if (!isPro()) return { theme: DEFAULT_THEME, accent: DEFAULT_ACCENT };
   const c = cachedAppearance();
   const st = S.settings || {};
@@ -7929,7 +7973,7 @@ async function resolvePeople(ids) {
   await pmap(uniq.filter((u) => u !== S.uid && !S.riders[u]), async (u) => {
     try { S.riders[u] = (await S.repo.getRider(u)) || { uid: u, username: null }; } catch (e) { S.riders[u] = { uid: u, username: null }; }
   });
-  S.riders[S.uid] = { ...riderDoc(), pro: isPro() };
+  S.riders[S.uid] = { ...riderDoc(), pro: isPro(), tier: isPro() ? myTier() : undefined };
   if (S.userCap && S.userCap.profiles && S.mode === 'cloud') {
     try {
       const ps = await S.userCap.profiles(uniq.concat([S.uid]));
@@ -8232,7 +8276,7 @@ function exportData() {
 // ---- views_main.js
 // Home, Maintenance and Garage screens. Each function returns an HTML string; every dynamic value goes through esc().
 
-const UI = { add: null, log: null, onbStep: 1, onbBusy: false, note: null, auth: { mode: 'in', email: '', agree: false, msg: '', ok: false }, report: null, proBusy: '', proMsg: '', proPrice: null, proPriceAsked: false, proFeature: 'general' };
+const UI = { add: null, log: null, onbStep: 1, onbBusy: false, note: null, auth: { mode: 'in', email: '', agree: false, msg: '', ok: false }, report: null, proBusy: '', proMsg: '', proPrices: null, proPriceAsked: false, proFeature: 'general' };
 
 function tabsHtml() {
   const tabs = [['home', 'home', 'Home'], ['maint', 'wrench', 'Maintenance'], ['board', 'trophy', 'Ranks'], ['friends', 'users', 'Friends'], ['garage', 'bike', 'Garage']];
@@ -8321,7 +8365,7 @@ function homeView() {
     <div class="actions"><button class="btn pri" data-act="log" data-id="${esc(b.id)}">${ic('wrench')} Log service</button><button class="btn sec" data-act="mileage" data-id="${esc(b.id)}">Update mileage</button></div>
   </section>
   <button class="card ridecta" data-act="tab" data-tab="ride">${ic('gauge')}<span class="grow"><b>Ride</b><br><span class="small mut">Track a trip: distance, time, top speed${isPro() ? ' and lean angle' : ''}</span></span>${ic('chev')}</button>
-  <button class="card ridecta" data-act="tab" data-tab="explore">${ic('map')}<span class="grow"><b>Explore${isPro() ? '' : ' <span class="pill unset" style="margin-left:6px">Pro</span>'}</b><br><span class="small mut">Twisty roads, photo spots and day loops near you</span></span>${ic('chev')}</button>
+  <button class="card ridecta" data-act="tab" data-tab="explore">${ic('map')}<span class="grow"><b>Explore${isDiamond() ? '' : ' <span class="pill unset" style="margin-left:6px">Diamond</span>'}</b><br><span class="small mut">Twisty roads, photo spots and day loops near you</span></span>${ic('chev')}</button>
   ${h.score == null ? `<div class="banner info">${ic('info')}<div>No health score yet. Tell MotoTrack when things were last done and it will work out what is due.</div></div>` : ''}
   ${unknown ? `<button class="banner" style="width:100%;text-align:left;font:inherit" data-act="go-setup">${ic('alert')}<div><b>${unknown} ${plural(unknown, 'item has', 'items have')} no starting point.</b> Tap to set when ${plural(unknown, 'it was', 'they were')} last done.</div></button>` : ''}
   <div class="sec"><h2 class="h2">Needs attention</h2><button class="link" data-act="tab" data-tab="maint">See all</button></div>
@@ -8391,14 +8435,14 @@ function garageView() {
   ${achievementGrid(myAchievements())}
   <div class="sec"><h2 class="h2">Settings</h2></div>
   <div class="list">
-    ${rowBtn('open-pro', 'MotoTrack Pro', describePlan(S.ent || { plan: isPro() ? 'pro' : 'free' }).label)}
+    ${rowBtn('open-pro', 'Your plan', describePlan(S.ent || (isPro() ? { plan: 'pro', tier: myTier() } : { plan: 'free' })).label)}
     ${rowBtn('open-privacy', 'Privacy', visText)}
     ${rowBtn('open-username', 'Username', '@' + (s.username || ''))}
-    ${rowBtn('open-theme', 'Appearance', isPro() ? themeById(currentAppearance().theme).name : 'Pro')}
+    ${rowBtn('open-theme', 'Appearance', isPro() ? themeById(currentAppearance().theme).name : 'Gold')}
     ${rowBtn('open-lead', 'Due soon warning', leadText)}
     <div class="item"><span class="grow"><span class="t">In-app reminders</span><br><span class="small mut">Show due and overdue items under the bell</span></span><button class="toggle" data-act="toggle-remind" role="switch" aria-checked="${s.remind}" aria-label="In-app reminders" aria-pressed="${s.remind}"></button></div>
     ${rowBtn('how-points', 'How points work', '')}
-    ${rowBtn('open-svc-export', 'Export service history', isPro() ? '' : 'Pro')}
+    ${rowBtn('open-svc-export', 'Export service history', isPro() ? '' : 'Gold')}
     ${rowBtn('open-export', 'Back up my data', '')}
     ${S.mode !== 'solo' ? rowBtn('open-blocked', 'Blocked riders', S.blocked.length ? String(S.blocked.length) : 'None') : ''}
     ${adsPrivacyRequired() ? rowBtn('ads-privacy', 'Ad privacy choices', '') : ''}
@@ -8520,7 +8564,7 @@ function friendsView() {
 
 
 // ---- ride.js
-// The Ride screen: records a trip from the phone's GPS (and, for Pro, its motion sensors), then saves and lists trips.
+// The Ride screen: records a trip from the phone's GPS (and, for Gold and Diamond, its motion sensors), then saves and lists trips.
 // Plain script: shares one scope with the other modules after the build.
 //
 // How it behaves, so nothing here is a surprise:
@@ -8553,7 +8597,7 @@ async function rideStart() {
   RIDE.err = '';
   if (!rideSupported()) { RIDE.err = 'This phone or browser does not share its location with web pages.'; render(); return; }
   if (!RIDE.bikeId) { const b = activeBike(); RIDE.bikeId = b ? b.id : null; }
-  // iPhones ask for motion access inside the tap that starts the ride. Lean angle is Pro, so only Pro asks.
+  // iPhones ask for motion access inside the tap that starts the ride. Lean angle is a paid feature, so only paid plans ask.
   RIDE.motion = false;
   if (isPro() && typeof window !== 'undefined' && 'DeviceMotionEvent' in window) {
     try {
@@ -8636,7 +8680,7 @@ async function rideStop() {
   render();
 }
 
-// Free accounts keep the basics of their latest trip. Pro keeps every trip with its route and lean angle.
+// Free accounts keep the basics of their latest trip. Gold and Diamond keep every trip with its route and lean angle.
 async function rideSave(out) {
   const pro = isPro();
   const summary = { ...out.summary };
@@ -8713,7 +8757,7 @@ function rideLiveHtml() {
   if (!rec) return '';
   const s = rec.snapshot(Date.now());
   const pro = isPro();
-  const lean = !pro ? rideTile('Lean · Pro', '—', '', true)
+  const lean = !pro ? rideTile('Lean · Gold', '—', '', true)
     : !RIDE.motion ? rideTile('Lean angle', '—')
     : rideTile('Max lean', s.leanMax == null ? '—' : Math.round(s.leanMax), s.leanMax == null ? '' : '°');
   return `<div class="ridebig"><b>${fmtSpeed(s.speedMps, unit)}</b><span>${speedUnitLabel(unit)}</span></div>
@@ -8746,7 +8790,7 @@ function rideTripCard(t, { showRoute = false, route = null } = {}) {
   const unit = t.unit || 'mi';
   const when = new Date(t.startedAt);
   const pro = isPro();
-  const lean = pro && t.leanMaxDeg != null ? rideTile('Max lean', Math.round(t.leanMaxDeg), '°') : pro ? rideTile('Max lean', '—') : rideTile('Lean · Pro', '—', '', true);
+  const lean = pro && t.leanMaxDeg != null ? rideTile('Max lean', Math.round(t.leanMaxDeg), '°') : pro ? rideTile('Max lean', '—') : rideTile('Lean · Gold', '—', '', true);
   return `<div class="card">
     <div class="row sb"><b>${esc(when.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</b><span class="small mut">${esc(when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}</span></div>
     ${showRoute && pro ? `<div class="routebox">${route ? routeSvg(route) : '<div class="small mut" style="padding:16px">Loading the route…</div>'}</div>` : ''}
@@ -8792,7 +8836,7 @@ function rideView() {
     <h2 class="h2" style="margin:6px 0 10px">${worth ? 'Ride saved' : 'Ride too short to save'}</h2>
     ${worth ? '' : `<div class="banner">${ic('info')}<div>Rides under about 150 m or 30 seconds of moving are not saved.</div></div>`}
     ${rideTripCard({ ...s, ...(saved || {}), leanMaxDeg: pro ? s.leanMaxDeg : null }, { showRoute: true, route: RIDE.result.route })}
-    ${!pro && worth ? `<div class="banner info">${ic('info')}<div>Free accounts keep the basics of the latest ride. <b>Pro</b> keeps every ride with its route map, lean angle and personal records.</div></div><button class="btn sec block" data-act="open-pro" data-feature="history">See what Pro adds</button>` : ''}
+    ${!pro && worth ? `<div class="banner info">${ic('info')}<div>Free accounts keep the basics of the latest ride. <b>Gold</b> keeps every ride with its route map, lean angle and personal records.</div></div><button class="btn sec block" data-act="open-pro" data-feature="history">See what Gold adds</button>` : ''}
     <div class="stack" style="gap:10px;margin-top:14px">
       ${plan ? `<button class="btn pri block" data-act="ride-odo" data-id="${esc(saved.id)}">Add ${fmtDist(saved.distM, unit)} ${distUnitLabel(unit)} to my odometer (${fmtNum(plan.from)} to ${fmtNum(plan.to)})</button>` : ''}
       <button class="btn sec block" data-act="ride-again">New ride</button>
@@ -8811,14 +8855,14 @@ function rideView() {
        ${trips.length ? `<div class="list">${trips.map((t) => `<button class="item" data-act="ride-open" data-id="${esc(t.id)}"><span class="grow"><span class="t">${esc(new Date(t.startedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</span><br><span class="small mut">${fmtDist(t.distM, t.unit || unit)} ${distUnitLabel(t.unit || unit)} · ${fmtDuration(t.movingMs)} · top ${fmtSpeed(t.topMps, t.unit || unit)} ${speedUnitLabel(t.unit || unit)}${t.leanMaxDeg != null ? ` · lean ${Math.round(t.leanMaxDeg)}°` : ''}</span></span>${ic('chev')}</button>`).join('')}</div>` : '<div class="card empty" style="padding:18px">No saved rides yet.</div>'}`
     : `<div class="sec"><h2 class="h2">Latest ride</h2></div>
        ${trips.length ? rideTripCard(trips[0]) : '<div class="card empty" style="padding:18px">Your latest ride will show up here.</div>'}
-       <div class="card" style="margin-top:12px"><b>MotoTrack Pro adds</b><p class="small mut" style="margin:6px 0 12px">Lean angle, every ride saved with its route map, and personal records.</p><button class="btn sec sm" data-act="open-pro" data-feature="history">See Pro</button></div>`;
+       <div class="card" style="margin-top:12px"><b>MotoTrack Gold adds</b><p class="small mut" style="margin:6px 0 12px">Lean angle, every ride saved with its route map, and personal records.</p><button class="btn sec sm" data-act="open-pro" data-feature="history">See the plans</button></div>`;
   return `${back}${err}
   <div class="card ridestart">
     <div class="d" style="font-size:26px">Ready to ride?</div>
     <p class="small mut" style="margin:6px 0 14px">Tracks distance, time and top speed from your phone’s GPS${pro ? ', plus an estimate of your lean angle' : ''}. Start it before you set off, and mount or pocket the phone. ${isNative() ? '' : 'It only records while this page is open and the screen is on.'}</p>
     ${picker}
     <button class="btn pri block" data-act="ride-start">${ic('gauge')} Start ride</button>
-    <button class="btn ghost block" style="margin-top:8px" data-act="tab" data-tab="explore">${ic('map')} Find a road to ride${pro ? '' : ' · Pro'}</button>
+    <button class="btn ghost block" style="margin-top:8px" data-act="tab" data-tab="explore">${ic('map')} Find a road to ride${isDiamond() ? '' : ' · Diamond'}</button>
     <p class="tiny faint" style="margin-top:10px">Ride safely. Never look at or touch your phone while moving. Lean angle is an estimate with a few degrees of error. Trips stay private to you.</p>
   </div>${history}`;
 }
@@ -8835,7 +8879,7 @@ function openRideTripSheet(id) {
 
 
 // ---- views_explore.js
-// The Explore screen (Pro): find twisty roads, photo spots, gravel roads and day loops near the rider, then hand
+// The Explore screen (Diamond): find twisty roads, photo spots, gravel roads and day loops near the rider, then hand
 // the route to Google Maps for turn-by-turn directions. The math is in explore.js.
 // Plain script: shares one scope with the other modules after the build.
 //
@@ -8886,7 +8930,7 @@ async function exploreGet(kind, center, radiusM, force) {
 }
 
 async function exploreFind() {
-  if (!isPro()) { openProSheet('explore'); return; }
+  if (!isDiamond()) { openProSheet('explore'); return; }
   if (EX.status === 'locating' || EX.status === 'loading') return;
   EX.msg = ''; EX.note = ''; EX.status = 'locating';
   render();
@@ -9008,7 +9052,7 @@ function exploreView() {
   const back = `<div class="sec" style="margin-top:6px"><h2 class="h2">Explore</h2><button class="link" data-act="tab" data-tab="home">Done</button></div>`;
   const credit = `<p class="tiny faint" style="margin-top:16px">Map data © <a href="#" data-act="open-link" data-url="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Roads, access rules and spots are added by volunteers and can be wrong or out of date. Obey signs, closures and local laws, check the weather and ride within your limits. Directions open in Google Maps. Never use the phone while moving.</p>`;
 
-  if (!isPro()) {
+  if (!isDiamond()) {
     return `${back}
     <div class="card ridestart">
       <div class="d" style="font-size:26px">Find your next ride</div>
@@ -9017,7 +9061,7 @@ function exploreView() {
       <div class="perk">${ic('camera')}<div><b>Photo spots</b><div class="small mut">Viewpoints, mountain passes, waterfalls, lighthouses and more.</div></div></div>
       <div class="perk">${ic('flag')}<div><b>Gravel roads</b><div class="small mut">Unpaved roads where motorbikes are allowed.</div></div></div>
       <div class="perk">${ic('map')}<div><b>Day loops</b><div class="small mut">A round trip from your door through a twisty road and a photo stop.</div></div></div>
-      <button class="btn pri block" style="margin-top:12px" data-act="open-pro" data-feature="explore">See MotoTrack Pro</button>
+      <button class="btn pri block" style="margin-top:12px" data-act="open-pro" data-feature="explore">${isPro() ? 'Upgrade to Diamond' : 'See MotoTrack Diamond'}</button>
     </div>`;
   }
 
@@ -9581,78 +9625,102 @@ function openReportDoneSheet() {
   });
 }
 
-// ---------------------------------------------------------------- MotoTrack Pro
-// Pro is bought in the Android app (Google Play). The sheet has three faces:
-//   * in the Android app with billing set up: price, Subscribe, Restore (and Manage for a subscriber)
-//   * anywhere else: says where Pro is sold (and links to the Play listing once the address is in settings)
-//   * for a Pro member: what they have
-// UI.proBusy is '' | 'buy' | 'restore' | 'manage' | 'activating'; UI.proMsg is a note shown above the buttons.
-const proSheetOpen = () => !!document.querySelector('#sheetRoot .sheet[aria-label="MotoTrack Pro"]');
+// ---------------------------------------------------------------- MotoTrack Gold and Diamond
+// Plans are bought in the Android app (Google Play). The sheet shows both plans side by side:
+//   * in the Android app with billing set up: prices, Subscribe / Upgrade buttons, Restore (and Manage for a subscriber)
+//   * anywhere else: says where the plans are sold
+//   * for a member: which plan they have, and (for Gold) the upgrade to Diamond
+// UI.proBusy is '' | 'buy:gold' | 'buy:diamond' | 'restore' | 'manage' | 'activating'; UI.proMsg is a note shown above the buttons.
+// UI.proPrices = { gold, diamond } as Google Play reported them (local currency), or null until it has.
+const PLAN_SHEET_TITLE = 'MotoTrack plans';
+const proSheetOpen = () => !!document.querySelector(`#sheetRoot .sheet[aria-label="${PLAN_SHEET_TITLE}"]`);
 const refreshProSheet = () => { if (proSheetOpen()) openProSheet(UI.proFeature || 'general'); };
+
+function planCardHtml(planKey, { tier, need, canBuy, busy, viaPlay }) {
+  const P = PLANS[planKey];
+  const perks = PRO_PERKS.filter((p) => p.tier === planKey);
+  const list = planKey === 'diamond'
+    ? `<li><b>Everything in Gold</b></li>${perks.map((p) => `<li><b>${esc(p.title)}</b>: ${esc(p.text)}</li>`).join('')}`
+    : perks.map((p) => `<li>${esc(p.title)}</li>`).join('');
+  let action = '';
+  if (tier === planKey) action = `<span class="pill good">${ic('check')} Your plan</span>`;
+  else if (canBuy && !(tierAtLeast(tier, planKey) && !viaPlay)) {
+    const up = tier !== 'free' && TIER_RANK[planKey] > TIER_RANK[tier];
+    const down = tier !== 'free' && TIER_RANK[planKey] < TIER_RANK[tier];
+    const label = busy === 'buy:' + planKey ? 'Working…' : busy === 'activating' ? 'Switching on…'
+      : up ? `Upgrade · ${priceLine(UI.proPrices, planKey)}` : down ? 'Switch to Gold next month' : `Subscribe · ${priceLine(UI.proPrices, planKey)}`;
+    action = `<button class="btn ${down ? 'ghost' : 'pri'} block" data-act="pro-buy" data-plan="${planKey}"${busy ? ' disabled' : ''}>${esc(label)}</button>`;
+  }
+  return `<div class="plancard ${planKey}${need === planKey && tier !== planKey ? ' hl' : ''}">
+    <div class="row sb"><span class="planname">${esc(P.short)}</span><span class="planprice">${esc(priceLine(UI.proPrices, planKey))}</span></div>
+    <ul class="small">${list}</ul>${action}</div>`;
+}
 
 function openProSheet(feature = 'general') {
   UI.proFeature = feature;
-  const pro = isPro();
-  const plan = describePlan(S.ent || { plan: pro ? 'pro' : 'free' });
+  const tier = myTier();
+  const need = feature === 'general' ? (tier === 'gold' ? 'diamond' : '') : featureTier(feature);
+  const plan = describePlan(S.ent || (tier === 'free' ? { plan: 'free' } : { plan: 'pro', tier }));
   const canBuy = billingAvailable();
+  const viaPlay = !!(S.ent && S.ent.source === 'google_play');
   const busy = UI.proBusy || '';
   const L = legalLinks();
-  const perks = PRO_PERKS.map((p) => `<div class="perk${feature === p.key ? ' hl' : ''}">${ic('check')}<div><b>${esc(p.title)}</b><div class="small mut">${esc(p.key === 'noads' ? adsPerkText() : p.text)}</div></div></div>`).join('');
   const note = UI.proMsg ? `<div class="banner" role="status" style="margin-top:0">${esc(UI.proMsg)}</div>` : '';
-  const mail = L.support ? `mailto:${L.support}?subject=${encodeURIComponent('MotoTrack Pro')}` : '';
-  let head;
-  let footer;
-  if (pro) {
-    head = `<div class="banner info" style="margin-top:0">${ic('check')}<div><b>You have MotoTrack Pro.</b> ${esc(plan.detail)}.</div></div>${note}`;
-    const manage = canBuy && S.ent && S.ent.source === 'google_play';
-    footer = manage
-      ? `<div class="stack" style="gap:8px;width:100%"><button class="btn sec block" data-act="pro-manage">Manage subscription</button><button class="btn pri block" data-act="close-sheet">Done</button></div>`
-      : '<button class="btn pri" data-act="close-sheet">Done</button>';
-  } else if (canBuy) {
-    const label = busy === 'activating' ? 'Turning Pro on…' : busy ? 'Working…' : `Subscribe · ${priceLine(UI.proPrice)}`;
-    head = `<p style="margin-bottom:8px"><b>${esc(FEATURE_TITLES[feature] || FEATURE_TITLES.general)}</b></p>
-      <div class="pricebox"><div class="pricebig">${esc(priceLine(UI.proPrice))}</div>
-      <p class="small mut" style="margin-top:6px">Billed monthly by Google Play. It renews every month until you cancel. Cancel any time in Google Play (Payments &amp; subscriptions, then Subscriptions); you keep Pro until the end of the month you paid for.</p></div>${note}`;
-    footer = `<div class="stack" style="gap:8px;width:100%"><button class="btn pri block" data-act="pro-buy"${busy ? ' disabled' : ''}>${esc(label)}</button>${busy ? '' : '<button class="btn sec block" data-act="pro-restore">Restore purchase</button><button class="btn ghost block" data-act="close-sheet">Not now</button>'}</div>`;
-  } else {
+  const mail = L.support ? `mailto:${L.support}?subject=${encodeURIComponent('MotoTrack plans')}` : '';
+  let head = '';
+  if (tier !== 'free') head = `<div class="banner info" style="margin-top:0">${ic('check')}<div><b>You have ${esc(PLANS[tier].name)}.</b> ${esc(plan.detail)}.</div></div>`;
+  else head = `<p style="margin-bottom:4px"><b>${esc(FEATURE_TITLES[feature] || FEATURE_TITLES.general)}</b></p>`;
+  if (tier === 'gold' && feature === 'explore') head += `<p class="small mut" style="margin:6px 0 0">Explore is part of Diamond. Upgrading switches it on straight away, and Google Play only charges the difference for the rest of this month.</p>`;
+
+  let where = '';
+  let go = '';
+  if (!canBuy && tier !== 'diamond') {
     const inApp = isNative() ? (nativeInfo() || {}).platform : '';
-    // inside the iPhone app Pro is not sold, and the sheet does not point to another store; inside the Android app without
-    // billing set up it simply says so; on the web it says where Pro is bought
-    const where = inApp === 'ios'
-      ? 'MotoTrack Pro is not available on iPhone yet. Everything you have now keeps working.'
+    // inside the iPhone app the plans are not sold, and the sheet does not point to another store; inside the Android app without
+    // billing set up it simply says so; on the web it says where the plans are bought
+    const prices = `Gold is ${PLANS.gold.price} a month and Diamond is ${PLANS.diamond.price} a month`;
+    where = inApp === 'ios'
+      ? 'MotoTrack Gold and Diamond are not available on iPhone yet. Everything you have now keeps working.'
       : inApp === 'android'
-        ? 'Pro is not on sale yet. It will be available in this app soon. Everything you have now keeps working.'
+        ? 'The plans are not on sale yet. They will be available in this app soon. Everything you have now keeps working.'
         : L.play
-          ? `MotoTrack Pro is ${esc(PRO_PRICE_TEXT)} a month and is bought in the MotoTrack Android app on Google Play. Subscribe there and it switches on here too.`
-          : `MotoTrack Pro will be ${esc(PRO_PRICE_TEXT)} a month, bought in the MotoTrack Android app once it is on Google Play. Everything you have now keeps working.`;
-    head = `<p style="margin-bottom:6px"><b>${esc(FEATURE_TITLES[feature] || FEATURE_TITLES.general)}</b></p><p class="small mut" style="margin-bottom:12px">${where}</p>${note}`;
-    const go = inApp === 'ios' ? '' : inApp === 'android' ? (mail ? `<a class="btn sec block" href="${esc(mail)}" data-act="open-mail" data-url="${esc(mail)}">Ask about early access</a>` : '') : L.play ? `<a class="btn pri block" href="${esc(L.play)}" data-act="open-mail" data-url="${esc(L.play)}">Get the Android app</a>` : (mail ? `<a class="btn sec block" href="${esc(mail)}" data-act="open-mail" data-url="${esc(mail)}">Ask about early access</a>` : '');
-    footer = `<div class="stack" style="gap:8px;width:100%">${go}<button class="btn ghost block" data-act="close-sheet">Not now</button></div>`;
+          ? `${prices}. Both are bought in the MotoTrack Android app on Google Play. Subscribe there and your plan switches on here too.`
+          : `${prices}, bought in the MotoTrack Android app once it is on Google Play. Everything you have now keeps working.`;
+    go = inApp === 'ios' ? '' : inApp === 'android' ? (mail ? `<a class="btn sec block" href="${esc(mail)}" data-act="open-mail" data-url="${esc(mail)}">Ask about early access</a>` : '') : L.play ? `<a class="btn pri block" href="${esc(L.play)}" data-act="open-mail" data-url="${esc(L.play)}">Get the Android app</a>` : (mail ? `<a class="btn sec block" href="${esc(mail)}" data-act="open-mail" data-url="${esc(mail)}">Ask about early access</a>` : '');
   }
+  const cards = ['gold', 'diamond'].map((k) => planCardHtml(k, { tier, need, canBuy, busy, viaPlay })).join('');
+  const billingNote = canBuy && tier !== 'diamond'
+    ? '<p class="tiny faint" style="margin-top:12px">Billed monthly by Google Play. Plans renew every month until you cancel. Cancel any time in Google Play (Payments &amp; subscriptions, then Subscriptions); you keep your plan until the end of the month you paid for. Upgrading from Gold to Diamond starts at once and Google Play charges only the difference for the rest of the month.</p>'
+    : '';
+  const freeNote = tier === 'free' ? '<p class="tiny faint" style="margin-top:12px">The free plan has one bike, the standard look, and trip distance, time and top speed.</p>' : '';
+  const manage = canBuy && viaPlay;
+  const footer = `<div class="stack" style="gap:8px;width:100%">${go}${canBuy && !busy ? '<button class="btn sec block" data-act="pro-restore">Restore purchase</button>' : ''}${manage ? '<button class="btn sec block" data-act="pro-manage">Manage subscription</button>' : ''}<button class="btn ghost block" data-act="close-sheet">${tier === 'free' ? 'Not now' : 'Done'}</button></div>`;
   openSheet({
-    title: 'MotoTrack Pro',
-    body: `${head}<div class="perks">${perks}</div>${pro ? '' : `<p class="tiny faint" style="margin-top:12px">The free plan has one bike, the standard look, and trip distance, time and top speed.</p>`}`,
+    title: PLAN_SHEET_TITLE,
+    body: `${head}${note}${where ? `<p class="small mut" style="margin:8px 0 0">${where}</p>` : ''}${cards}${billingNote}${freeNote}`,
     footer,
   });
-  // the store's own price (local currency) arrives a moment later
-  if (!pro && canBuy && !UI.proPrice && !UI.proPriceAsked) {
+  // the store's own prices (local currency) arrive a moment later
+  if (canBuy && tier !== 'diamond' && !UI.proPrices && !UI.proPriceAsked) {
     UI.proPriceAsked = true;
-    billingAsk('price').then((r) => { if (r && r.ok && r.priceString) { UI.proPrice = { priceString: r.priceString }; refreshProSheet(); } else UI.proPriceAsked = false; });
+    billingAsk('price').then((r) => {
+      if (r && r.ok && r.prices && (r.prices.gold || r.prices.diamond)) { UI.proPrices = { gold: r.prices.gold || null, diamond: r.prices.diamond || null }; refreshProSheet(); } else UI.proPriceAsked = false;
+    });
   }
 }
 
-// Waits for the server to learn about a purchase, then shows the Pro look.
-async function activatePro() {
+// Waits for the server to learn about a purchase, then shows the new plan.
+async function activatePro(plan = 'gold') {
   UI.proBusy = 'activating';
   UI.proMsg = '';
   refreshProSheet();
-  const ok = await waitUntil(async () => { await loadEntitlement(); return isPro(); });
+  const ok = await waitUntil(async () => { await loadEntitlement(); return tierAtLeast(myTier(), plan); });
   UI.proBusy = '';
-  if (ok) { toast('MotoTrack Pro is on. Thank you!'); render(); } else UI.proMsg = 'Your purchase went through, but Pro has not switched on yet. That can take a minute. Close and reopen MotoTrack. If it is still off, email support.';
+  if (ok) { toast(`${PLANS[myTier()] ? PLANS[myTier()].name : 'Your plan'} is on. Thank you!`); render(); } else UI.proMsg = 'Your purchase went through, but your plan has not switched on yet. That can take a minute. Close and reopen MotoTrack. If it is still off, email support.';
   refreshProSheet();
 }
 
-// ---------------------------------------------------------------- Service history export (Pro)
+// ---------------------------------------------------------------- Service history export (Gold)
 function svcExportBody(bikeId) {
   const bikes = realBikes();
   const bike = bikeById(bikeId) || bikes[0];
@@ -9786,15 +9854,17 @@ A['open-username'] = () => openUsernameSheet();
 A['open-lead'] = () => openLeadSheet();
 A['open-theme'] = () => { if (!isPro()) openProSheet('themes'); else openAppearanceSheet(); };
 A['open-pro'] = (el) => openProSheet((el && el.dataset && el.dataset.feature) || 'general');
-A['pro-buy'] = async () => {
+A['pro-buy'] = async (el) => {
   if (UI.proBusy) return;
-  UI.proBusy = 'buy'; UI.proMsg = '';
+  const plan = el && el.dataset && el.dataset.plan === 'gold' ? 'gold' : 'diamond';
+  UI.proBusy = 'buy:' + plan; UI.proMsg = '';
   refreshProSheet();
-  const r = await billingAsk('buy');
+  const r = await billingAsk('buy', { plan });
   UI.proBusy = '';
   if (!r.ok) { UI.proMsg = billingErrorText(r.cancelled ? 'cancelled' : r.error) || ''; refreshProSheet(); return; }
-  if (r.pending) { UI.proMsg = 'Your payment is pending. Pro switches on by itself once Google Play confirms it.'; refreshProSheet(); return; }
-  await activatePro();
+  if (r.pending) { UI.proMsg = `Your payment is pending. ${PLANS[plan].name} switches on by itself once Google Play confirms it.`; refreshProSheet(); return; }
+  if (r.deferred) { UI.proMsg = `Done. You keep ${PLANS[myTier()] ? PLANS[myTier()].short : 'your plan'} until the end of this month, then ${PLANS[plan].name} starts.`; refreshProSheet(); return; }
+  await activatePro(plan);
 };
 A['pro-restore'] = async () => {
   if (UI.proBusy) return;
@@ -9803,8 +9873,8 @@ A['pro-restore'] = async () => {
   const r = await billingAsk('restore');
   UI.proBusy = '';
   if (!r.ok) { UI.proMsg = billingErrorText(r.error) || ''; refreshProSheet(); return; }
-  if (!r.active) { UI.proMsg = 'No MotoTrack Pro subscription was found on this Google account.'; refreshProSheet(); return; }
-  await activatePro();
+  if (!r.active) { UI.proMsg = 'No MotoTrack Gold or Diamond subscription was found on this Google account.'; refreshProSheet(); return; }
+  await activatePro(r.tier === 'gold' ? 'gold' : r.tier === 'diamond' ? 'diamond' : 'gold');
 };
 A['ads-privacy'] = () => { adsPrivacyOptions(); };
 A['pro-manage'] = async () => { const r = await billingAsk('manage'); if (!r.ok) toast('Could not open Google Play. Open Play Store, then Payments & subscriptions.'); };
@@ -9828,11 +9898,11 @@ A['ride-odo'] = async (el) => {
 };
 A['ride-del-ask'] = (el) => openConfirm({ title: 'Delete this ride?', text: 'The ride and its route are removed. This cannot be undone.', label: 'Delete', act: 'ride-del', attrs: { id: el.dataset.id } });
 A['ride-del'] = async (el) => { const r = await rideDelete(el.dataset.id); if (r.ok) { closeSheet(true); toast('Ride deleted.'); render(); } };
-// explore (Pro)
+// explore (Diamond)
 A['ex-find'] = () => { EX.posAt = 0; exploreFind(); };
-A['ex-kind'] = (el) => { EX.kind = el.dataset.kind; EX.msg = ''; if (EX.status === 'error') EX.status = 'idle'; if (EX.pos && isPro()) exploreLoad(); else render(); };
-A['ex-range'] = (el) => { EX.range = +el.dataset.i; if (EX.pos && isPro()) exploreLoad(); else render(); };
-A['ex-loop'] = (el) => { EX.loop = +el.dataset.i; EX.skip = []; if (EX.pos && isPro()) exploreLoad(); else render(); };
+A['ex-kind'] = (el) => { EX.kind = el.dataset.kind; EX.msg = ''; if (EX.status === 'error') EX.status = 'idle'; if (EX.pos && isDiamond()) exploreLoad(); else render(); };
+A['ex-range'] = (el) => { EX.range = +el.dataset.i; if (EX.pos && isDiamond()) exploreLoad(); else render(); };
+A['ex-loop'] = (el) => { EX.loop = +el.dataset.i; EX.skip = []; if (EX.pos && isDiamond()) exploreLoad(); else render(); };
 A['ex-loop-next'] = (el) => { EX.skip.push(el.dataset.id); render(); };
 A['ex-loop-reset'] = () => { EX.skip = []; render(); };
 A['open-export'] = () => openExportSheet();
