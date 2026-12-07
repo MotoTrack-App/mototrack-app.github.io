@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacy Policy · MotoTrack</title><link rel="icon" href="app/icon-192.png"><link rel="stylesheet" href="style.css"></head>
 <body><header class="site"><a href="index.html"><i></i>MotoTrack</a></header><main>
 <h1>Privacy Policy</h1>
-<p class="mut">Effective November 28, 2026</p>
+<p class="mut">Effective December 7, 2026</p>
 <p>MotoTrack (“the app”) is run by Moto Track (“we”, “us”). You can reach us at <a href="mailto:MotoTrackSupport@gmail.com">MotoTrackSupport@gmail.com</a>. This page explains what the app collects, why, who can see it, and how you can delete it. We keep it short and plain on purpose.</p>
 
 <h2>What MotoTrack does</h2>
-<p>MotoTrack helps you keep track of maintenance on your motorcycles, gives you points for doing the work on time, lets you compare points with friends if you want to, and can record your rides (distance, time, top speed and, with MotoTrack Pro, an estimate of your lean angle).</p>
+<p>MotoTrack helps you keep track of maintenance on your motorcycles, gives you points for doing the work on time, lets you compare points with friends if you want to, can record your rides (distance, time, top speed and, with MotoTrack Pro, an estimate of your lean angle), and, with MotoTrack Pro, can find roads and places to ride near you.</p>
 
 <h2>Information you give us</h2>
 <ul>
@@ -14,6 +14,7 @@
 <li><b>Profile:</b> your username, your privacy choice, and your look and feel settings (theme and accent colour).</li>
 <li><b>Garage:</b> your motorcycles (year, make, model, trim, nickname), odometer readings, the maintenance you log (what was done, the date, the mileage), the service intervals you set, and an optional photo of each bike.</li>
 <li><b>Rides</b> (only if you start the Ride screen): while you record a ride the app reads your phone’s location (GPS) and, for Pro members, its motion sensors. We keep the result of each ride: the date, the bike, distance, time, average and top speed and, for Pro, the highest lean angle and a simplified line of the route. The free plan keeps only your latest ride and no route. Rides are private to you: they are never shown to other riders and never count toward points or leaderboards. A route can show where you start and finish, so if your rides begin at your home, anyone with access to your account could see that.</li>
+<li><b>Explore</b> (MotoTrack Pro, only if you use it): when you tap <i>Find near me</i>, the app reads your location once to search for twisty roads, gravel roads, photo spots or a day loop near you. Explore results are not saved to your account. See “Location and motion sensors” below for what is sent where.</li>
 <li><b>Plan:</b> whether your account has MotoTrack Pro, how it was given and when it ends. A small “PRO” mark is shown next to your name to other riders who can see your profile.</li>
 <li><b>Social features</b> (only if you use them): friend requests and friends, activity posts the app creates from your logged services, badges and levels, likes, comments, groups, riders you block, and reports you send.</li>
 <li><b>Support:</b> anything you send us by email.</li>
@@ -24,7 +25,10 @@
 <p>The app loads its typeface from Google Fonts, so Google receives your IP address and device details when the fonts are fetched.</p>
 
 <h2>Location and motion sensors</h2>
-<p>MotoTrack asks for your location only when you tap <i>Start ride</i>, and uses it only while a ride is being recorded with the app open. It does not track you in the background, and it does not read your location at any other time. Location is used to work out distance and speed on your phone; the ride summary and (for Pro) the simplified route are then saved to your private storage. The raw stream of location points and sensor readings is not saved or sent anywhere. Lean angle is an estimate calculated on your phone, and only the highest value of each ride is saved. You can turn location off for MotoTrack at any time in your phone’s settings; everything except the Ride screen keeps working.</p>
+<p>MotoTrack asks for your location only when you tap <i>Start ride</i> on the Ride screen or <i>Find near me</i> on the Explore screen. It does not track you in the background, and it does not read your location at any other time.</p>
+<p><b>Rides:</b> location is used only while a ride is being recorded with the app open. Location is used to work out distance and speed on your phone; the ride summary and (for Pro) the simplified route are then saved to your private storage. The raw stream of location points and sensor readings is not saved or sent anywhere. Lean angle is an estimate calculated on your phone, and only the highest value of each ride is saved. </p>
+<p><b>Explore</b> (MotoTrack Pro): the app reads your location once per search. Your exact position stays on your phone, where it is used to show distances and directions. To find roads and places, the app rounds your position to about 1 km and sends only that rounded point, with the kind of search and the search radius, to public servers that provide OpenStreetMap map data (currently overpass-api.de, overpass.kumi.systems and overpass.private.coffee). No account details, name or email are sent with it, but like any website those servers receive your IP address, and they handle requests under their own policies. The results are kept on your phone for up to 7 days so the same area is not searched again, and they are deleted when you sign out. When you tap a directions button, the app opens Google Maps with the road, place or stops you chose; your current position is not put in the link, except that a day loop ends where you started, so that point is included as the last stop. Google Maps then works under Google’s own privacy policy.</p>
+<p>You can turn location off for MotoTrack at any time in your phone’s settings; everything except the Ride and Explore screens keeps working.</p>
 
 <h2>Notifications</h2>
 <p>Maintenance reminders are scheduled on your own device. Our servers do not send push notifications and we do not collect notification tokens. You can turn reminders off in your phone’s settings or in the app.</p>
@@ -39,6 +43,7 @@
 <h2>How we use information</h2>
 <ul>
 <li>to run the app, keep your garage and rides in your account and work out points;</li>
+<li>to find roads and places to ride near you when you use Explore;</li>
 <li>to show leaderboards, feeds and profiles according to your privacy choice;</li>
 <li>to keep riders safe: handling reports, blocking, and removing content or accounts that break our <a href="terms.html">Terms of Use</a>;</li>
 <li>to answer your messages and to meet legal obligations.</li>
@@ -49,7 +54,7 @@
 <p>In the app, under Garage → Settings → Privacy, you choose <b>Everyone</b>, <b>Friends only</b> or <b>Private</b>. Depending on your choice, other riders can see your username, level, points, activity, and bike names and photos. Your email address is never shown to other riders. Your full maintenance history stays private: only what is needed to work out points (which task, the date and the mileage) can be seen by others, and only as your privacy choice allows. You can block any rider, and report any rider, post, comment or group.</p>
 
 <h2>Who we share it with</h2>
-<p>We use Supabase (supabase.com) for sign-in, the database and hosting. Supabase processes your data on our behalf, in the data-centre region we selected when we set the service up. We use RevenueCat (revenuecat.com) to manage Pro subscriptions, as described under Payments; it processes purchase information on our behalf. We also use a website host to serve this website. App store companies (Apple and Google) handle downloads, updates and payments under their own policies. We do not share your information with anyone else, unless the law requires it.</p>
+<p>We use Supabase (supabase.com) for sign-in, the database and hosting. Supabase processes your data on our behalf, in the data-centre region we selected when we set the service up. We use RevenueCat (revenuecat.com) to manage Pro subscriptions, as described under Payments; it processes purchase information on our behalf. We also use a website host to serve this website. When you use Explore, a rounded location (about 1 km) is sent to public OpenStreetMap data servers, and directions open in Google Maps, as described under “Location and motion sensors”. App store companies (Apple and Google) handle downloads, updates and payments under their own policies. We do not share your information with anyone else, unless the law requires it.</p>
 
 <h2>How long we keep it</h2>
 <p>We keep your information while your account exists. You can delete your account at any time inside the app (Garage → Account → Delete my account). That permanently removes your account and everything in it: your garage, history, rides and routes, photos, posts, comments, friendships, plan record and username. Copies in our provider’s backups are overwritten after a limited time. Records of reports about abusive content may be kept for safety and legal reasons. If you cannot get into the app, follow the steps on our <a href="delete-account.html">Delete your account</a> page.</p>

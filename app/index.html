@@ -363,6 +363,12 @@ input[type='range'] { width: 100%; accent-color: var(--acc); min-height: 32px; }
 .ridestart { margin-top: 6px; }
 .ridestart .chips { margin-bottom: 12px; }
 
+/* Explore (ride finder) */
+.excard .routebox { margin-top: 10px; }
+.excard .ell { min-width: 0; }
+.exnum { width: 26px; height: 26px; flex: none; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; background: var(--acc-soft); color: var(--acc-text); }
+.exnum .ico { width: 15px; height: 15px; }
+
 </style>
 </head>
 <body>
@@ -5910,6 +5916,7 @@ const PRO_PERKS = [
   { key: 'bikes', title: 'Your whole garage', text: 'Track as many bikes as you own. The free plan tracks one.' },
   { key: 'lean', title: 'Lean angle', text: 'See your estimated maximum lean on every ride.' },
   { key: 'history', title: 'Trip history and route maps', text: 'Every ride saved with its route, plus your personal records.' },
+  { key: 'explore', title: 'Ride finder', text: 'Twisty roads, photo spots, gravel roads and day loops near you, with directions in Google Maps.' },
   { key: 'themes', title: 'Themes and accent colors', text: 'Make the app look the way you like.' },
   { key: 'export', title: 'Service history export', text: 'A CSV file and a printable report for the shop or a buyer.' },
   { key: 'badge', title: 'Pro badge', text: 'A small PRO mark next to your name.' },
@@ -5921,6 +5928,7 @@ const FEATURE_TITLES = {
   themes: 'Themes and accent colors are a Pro feature',
   lean: 'Lean angle is a Pro feature',
   history: 'Trip history is a Pro feature',
+  explore: 'The ride finder is a Pro feature',
   export: 'Service history export is a Pro feature',
   general: 'MotoTrack Pro',
 };
@@ -6436,6 +6444,404 @@ function tripRecords(trips) {
 const tripIsWorthSaving = (s) => !!s && s.distM >= 150 && s.movingMs >= 30000;
 
 
+// ---- explore.js
+// Ride finder math (Pro): finds twisty roads, photo spots and legal gravel roads near the rider in OpenStreetMap data,
+// plans a day loop, and makes Google Maps links that give the turn-by-turn directions. Nothing here touches the
+// browser except exploreFetch (which is handed its fetch), so the tests feed it sample map data.
+//
+// Privacy: the rider's exact position never leaves the phone for the search. exploreRoundPos rounds it to a
+// 0.01 degree grid (about 1 km) and only that rounded point is put into the query. Distances and directions shown
+// to the rider are worked out on the phone from the exact position.
+//
+// Data: © OpenStreetMap contributors, ODbL. The screens must show that credit wherever results are shown.
+
+
+const EXPLORE_SERVERS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
+
+const EXPLORE_KINDS = [
+  { key: 'twisty', label: 'Twisty roads' },
+  { key: 'scenic', label: 'Photo spots' },
+  { key: 'gravel', label: 'Gravel roads' },
+  { key: 'loop', label: 'Day loop' },
+];
+
+// Search radius choices, in metres, for roads and spots. Bigger areas mean bigger downloads, so they stay modest.
+const EXPLORE_RANGES = {
+  mi: [{ label: '10 mi', m: 16093 }, { label: '20 mi', m: 32187 }, { label: '30 mi', m: 48280 }],
+  km: [{ label: '15 km', m: 15000 }, { label: '30 km', m: 30000 }, { label: '50 km', m: 50000 }],
+};
+// Day loop lengths (the whole ride, there and back).
+const EXPLORE_LOOPS = {
+  mi: [{ label: '40 mi', m: 64374 }, { label: '70 mi', m: 112654 }, { label: '100 mi', m: 160934 }],
+  km: [{ label: '60 km', m: 60000 }, { label: '110 km', m: 110000 }, { label: '160 km', m: 160000 }],
+};
+const EXPLORE_LOOP_SEARCH_MAX_M = 45000;
+const EXPLORE_CACHE_DAYS = 7;
+
+// ---------------------------------------------------------------- location rounding
+function exploreRoundPos(lat, lon) {
+  const r = (x) => Math.round(x * 100) / 100;
+  return { lat: r(lat), lon: r(lon) };
+}
+
+// ---------------------------------------------------------------- queries
+const EX_BAD_SURFACE = 'unpaved|gravel|dirt|ground|sand|grass|mud|compacted|fine_gravel|earth|pebblestone|rock|wood|woodchips|unhewn_cobblestone';
+// Only roads a motorcycle may legally use. Missing tags are allowed (most public roads have none).
+const EX_LEGAL = '["access"!~"^(no|private)$"]["vehicle"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private|agricultural|forestry|permit|delivery)$"]["motorcycle"!~"^(no|private)$"]';
+
+function exploreQuery(kind, center, radiusM) {
+  const at = `(around:${Math.round(radiusM)},${center.lat.toFixed(2)},${center.lon.toFixed(2)})`;
+  const head = '[out:json][timeout:25];';
+  if (kind === 'twisty' || kind === 'loop') {
+    return `${head}way["highway"~"^(primary|secondary|tertiary|unclassified)$"]["junction"!~"^(roundabout|circular)$"]["area"!="yes"]["surface"!~"^(${EX_BAD_SURFACE})$"]${EX_LEGAL}${at};out tags geom qt;`;
+  }
+  if (kind === 'gravel') {
+    // Public unpaved roads, plus farm/forest tracks only where motor vehicles are explicitly allowed
+    // (in many countries a track with no sign is closed to motorbikes).
+    const okTrack = '["motor_vehicle"~"^(yes|permissive|designated)$"]';
+    const okTrack2 = '["motorcycle"~"^(yes|permissive|designated)$"]';
+    return `${head}(way["highway"~"^(secondary|tertiary|unclassified)$"]["surface"~"^(unpaved|gravel|dirt|compacted|fine_gravel|ground|earth)$"]${EX_LEGAL}${at};`
+      + `way["highway"="track"]${okTrack}${EX_LEGAL}${at};way["highway"="track"]${okTrack2}${EX_LEGAL}${at};);out tags geom qt;`;
+  }
+  if (kind === 'scenic') {
+    return `${head}(nwr["tourism"="viewpoint"]${at};node["mountain_pass"="yes"]["name"]${at};nwr["waterway"="waterfall"]["name"]${at};`
+      + `nwr["man_made"="lighthouse"]${at};nwr["historic"~"^(castle|fort|ruins|monument)$"]["name"]${at};`
+      + `nwr["natural"="beach"]["name"]${at};nwr["tourism"="attraction"]["name"]${at};);out tags center qt;`;
+  }
+  throw new Error(`unknown kind ${kind}`);
+}
+
+// ---------------------------------------------------------------- fetching (with patience: the free servers are often busy)
+const exWait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Returns the parsed JSON, or throws an Error whose .busy is true when every server was busy.
+async function exploreFetch(query, { fetchImpl = globalThis.fetch, servers = EXPLORE_SERVERS, tries = 6, delays = [0, 2000, 4000, 6000, 9000, 12000], timeoutMs = 40000, onRetry = null, sleep = exWait } = {}) {
+  let busy = false;
+  for (let i = 0; i < tries; i++) {
+    if (delays[i]) { if (onRetry) onRetry(i); await sleep(delays[i]); }
+    const url = servers[i % servers.length];
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query), signal: ctl ? ctl.signal : undefined });
+      if (res.status === 429 || res.status >= 500) { busy = true; continue; }
+      if (!res.ok) continue;
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch (e) { busy = true; continue; } // a server that answers with an HTML error page
+      if (!json || !Array.isArray(json.elements)) continue;
+      if (json.remark && /runtime error|timed out|out of memory/i.test(json.remark) && !json.elements.length) { busy = true; continue; }
+      return json;
+    } catch (e) {
+      busy = true; // network trouble or our own timeout
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  const err = new Error(busy ? 'The map service is busy.' : 'The map service did not answer.');
+  err.busy = busy;
+  throw err;
+}
+
+// ---------------------------------------------------------------- geometry helpers
+const exRad = (d) => (d * Math.PI) / 180;
+const exDeg = (r) => (r * 180) / Math.PI;
+
+function bearingDeg(a, b) {
+  const y = Math.sin(exRad(b.lon - a.lon)) * Math.cos(exRad(b.lat));
+  const x = Math.cos(exRad(a.lat)) * Math.sin(exRad(b.lat)) - Math.sin(exRad(a.lat)) * Math.cos(exRad(b.lat)) * Math.cos(exRad(b.lon - a.lon));
+  return (exDeg(Math.atan2(y, x)) + 360) % 360;
+}
+const exCompass = (b) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(b / 45) % 8];
+const exP = (p) => ({ lat: p[0], lon: p[1] });
+
+// Points along the line every stepM metres, as flat x/y metres (good enough over a few dozen km).
+function resampleXY(pts, stepM = 20) {
+  if (!pts || pts.length < 2) return [];
+  const lat0 = exRad(pts[0][0]);
+  const kx = 111320 * Math.cos(lat0), ky = 110574;
+  const xy = pts.map((p) => [p[1] * kx, p[0] * ky]);
+  const out = [xy[0]];
+  let carry = 0;
+  for (let i = 1; i < xy.length; i++) {
+    const [x0, y0] = xy[i - 1], [x1, y1] = xy[i];
+    const seg = Math.hypot(x1 - x0, y1 - y0);
+    if (!seg) continue;
+    let d = stepM - carry;
+    while (d <= seg) {
+      const t = d / seg;
+      out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+      d += stepM;
+    }
+    carry = seg - (d - stepM);
+  }
+  const last = xy[xy.length - 1];
+  const tail = out[out.length - 1];
+  if (Math.hypot(last[0] - tail[0], last[1] - tail[1]) > stepM / 2) out.push(last);
+  return out;
+}
+
+function lineLengthM(pts) {
+  let m = 0;
+  for (let i = 1; i < pts.length; i++) m += distanceM(exP(pts[i - 1]), exP(pts[i]));
+  return m;
+}
+
+// How bendy a road is. Only real corners count: a bend tighter than CURVE_MAX_R metres. A long sweeping bend on a
+// fast road adds nothing, so a straight-ish highway with a few kinks scores low.
+const CURVE_MAX_R = 300;
+const CURVE_STEP_M = 20;
+function roadCurves(pts) {
+  const xy = resampleXY(pts, CURVE_STEP_M);
+  const lengthM = lineLengthM(pts);
+  let turnDeg = 0, corners = 0, run = 0, runSign = 0;
+  const minTurn = CURVE_STEP_M / CURVE_MAX_R; // radians per step for a bend of exactly CURVE_MAX_R
+  const endRun = () => { if (Math.abs(run) >= 25) corners++; run = 0; runSign = 0; };
+  for (let i = 1; i < xy.length - 1; i++) {
+    const h1 = Math.atan2(xy[i][1] - xy[i - 1][1], xy[i][0] - xy[i - 1][0]);
+    const h2 = Math.atan2(xy[i + 1][1] - xy[i][1], xy[i + 1][0] - xy[i][0]);
+    let d = h2 - h1;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    if (Math.abs(d) < minTurn) { endRun(); continue; }
+    const s = Math.sign(d);
+    if (runSign && s !== runSign) endRun();
+    runSign = s;
+    run += exDeg(d);
+    turnDeg += Math.abs(exDeg(d));
+  }
+  endRun();
+  const km = lengthM / 1000;
+  return { lengthM, turnDeg, corners, perKm: km > 0 ? turnDeg / km : 0, cornersPerKm: km > 0 ? corners / km : 0 };
+}
+
+function twistLabel(perKm) {
+  if (perKm >= 350) return 'Very twisty';
+  if (perKm >= 170) return 'Twisty';
+  if (perKm >= 80) return 'Flowing';
+  return '';
+}
+
+// ---------------------------------------------------------------- parsing and joining roads
+function exploreParse(json) {
+  const ways = [], spots = [];
+  for (const e of (json && json.elements) || []) {
+    const tags = e.tags || {};
+    if (e.type === 'way' && Array.isArray(e.geometry) && e.geometry.length >= 2) {
+      ways.push({ id: e.id, tags, pts: e.geometry.filter((g) => g && Number.isFinite(g.lat) && Number.isFinite(g.lon)).map((g) => [g.lat, g.lon]) });
+    } else {
+      const lat = e.lat != null ? e.lat : e.center && e.center.lat;
+      const lon = e.lon != null ? e.lon : e.center && e.center.lon;
+      if (Number.isFinite(lat) && Number.isFinite(lon)) spots.push({ id: `${e.type}/${e.id}`, tags, lat, lon });
+    }
+  }
+  return { ways, spots };
+}
+
+const exRoadKey = (t) => (t.name || t.ref || `~${t.highway || ''}`).toLowerCase();
+const exPtKey = (p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+const exHeadingAt = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
+
+// OpenStreetMap splits one road into many short pieces. This puts the pieces of the same road (same name or number)
+// back together where their ends meet, choosing the straightest continuation at a junction.
+function joinWays(ways) {
+  const byEnd = new Map();
+  const add = (k, w) => { if (!byEnd.has(k)) byEnd.set(k, []); byEnd.get(k).push(w); };
+  for (const w of ways) { add(exPtKey(w.pts[0]), w); add(exPtKey(w.pts[w.pts.length - 1]), w); }
+  const used = new Set();
+  const out = [];
+  for (const w of ways) {
+    if (used.has(w)) continue;
+    used.add(w);
+    const key = exRoadKey(w.tags);
+    let line = w.pts.slice();
+    const ids = [w.id];
+    for (const atEnd of [true, false]) {
+      for (;;) {
+        const tip = atEnd ? line[line.length - 1] : line[0];
+        const prev = atEnd ? line[line.length - 2] : line[1];
+        const cands = (byEnd.get(exPtKey(tip)) || []).filter((c) => !used.has(c) && exRoadKey(c.tags) === key);
+        if (!cands.length) break;
+        const h0 = atEnd ? exHeadingAt(prev, tip) : exHeadingAt(tip, prev) + Math.PI;
+        let best = null, bestTurn = Infinity;
+        for (const c of cands) {
+          const fwd = exPtKey(c.pts[0]) === exPtKey(tip);
+          const nxt = fwd ? c.pts[1] : c.pts[c.pts.length - 2];
+          let d = Math.abs((atEnd ? exHeadingAt(tip, nxt) : exHeadingAt(nxt, tip) + Math.PI) - h0) % (2 * Math.PI);
+          if (d > Math.PI) d = 2 * Math.PI - d;
+          if (d < bestTurn) { bestTurn = d; best = { c, fwd }; }
+        }
+        if (bestTurn > (100 * Math.PI) / 180) break; // a sharp turn into the same street name is a different stretch
+        used.add(best.c);
+        ids.push(best.c.id);
+        let pts = best.c.pts.slice();
+        if (atEnd) { if (!best.fwd) pts.reverse(); line = line.concat(pts.slice(1)); }
+        else { if (best.fwd) pts.reverse(); line = pts.slice(0, -1).concat(line); }
+      }
+    }
+    out.push({ ids, tags: w.tags, pts: line });
+  }
+  return out;
+}
+
+function exShapeOf(pts, max = 120) {
+  if (pts.length <= max) return pts.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5)]);
+  const out = [];
+  for (let i = 0; i < max; i++) { const p = pts[Math.round((i * (pts.length - 1)) / (max - 1))]; out.push([+p[0].toFixed(5), +p[1].toFixed(5)]); }
+  return out;
+}
+
+const EX_HIGHWAY_WORDS = { primary: 'Main road', secondary: 'Road', tertiary: 'Road', unclassified: 'Minor road', track: 'Track' };
+function roadName(t) {
+  if (t.name && t.ref) return `${t.name} (${t.ref})`;
+  return t.name || t.ref || `Unnamed ${(EX_HIGHWAY_WORDS[t.highway] || 'road').toLowerCase()}`;
+}
+
+// Turns the raw roads into a ranked list. from = the rider's exact position (stays on the phone).
+function rankRoads(json, from, { kind = 'twisty', minLengthM = 1500, limit = 25 } = {}) {
+  const { ways } = exploreParse(json);
+  const roads = [];
+  for (const r of joinWays(ways)) {
+    const c = roadCurves(r.pts);
+    if (c.lengthM < minLengthM) continue;
+    const label = kind === 'gravel' ? (r.tags.highway === 'track' ? 'Track' : 'Gravel road') : twistLabel(c.perKm);
+    if (!label) continue;
+    const a = r.pts[0], b = r.pts[r.pts.length - 1];
+    const da = distanceM(from, exP(a)), db = distanceM(from, exP(b));
+    const pts = da <= db ? r.pts : r.pts.slice().reverse(); // ride it starting from the nearer end
+    const start = pts[0], end = pts[pts.length - 1], mid = pts[Math.floor(pts.length / 2)];
+    const score = kind === 'gravel' ? c.lengthM : c.turnDeg * Math.min(1, c.perKm / 170);
+    roads.push({
+      id: `r${r.ids[0]}`, name: roadName(r.tags), label, surface: r.tags.surface || '',
+      lengthM: Math.round(c.lengthM), perKm: Math.round(c.perKm), corners: c.corners, score,
+      start, mid, end, distM: Math.round(Math.min(da, db)), bearing: exCompass(bearingDeg(from, exP(start))),
+      shape: exShapeOf(pts),
+    });
+  }
+  // the same road sometimes comes back in a few unjoined stretches: keep the best stretch per name nearby
+  roads.sort((x, y) => y.score - x.score);
+  const kept = [];
+  for (const r of roads) {
+    if (kept.some((k) => k.name === r.name && !r.name.startsWith('Unnamed') && distanceM(exP(k.mid), exP(r.mid)) < 3000)) continue;
+    kept.push(r);
+    if (kept.length >= limit) break;
+  }
+  return kept;
+}
+
+// ---------------------------------------------------------------- photo spots
+function exSpotType(t) {
+  if (t.tourism === 'viewpoint') return 'Viewpoint';
+  if (t.mountain_pass === 'yes') return 'Mountain pass';
+  if (t.waterway === 'waterfall') return 'Waterfall';
+  if (t.man_made === 'lighthouse') return 'Lighthouse';
+  if (t.historic === 'castle') return 'Castle';
+  if (t.historic === 'fort') return 'Fort';
+  if (t.historic === 'ruins') return 'Ruins';
+  if (t.historic === 'monument') return 'Monument';
+  if (t.natural === 'beach') return 'Beach';
+  if (t.tourism === 'attraction') return 'Attraction';
+  return 'Spot';
+}
+const EX_SPOT_RANK = { Viewpoint: 0, 'Mountain pass': 0, Waterfall: 1, Lighthouse: 1, Castle: 1, Fort: 2, Ruins: 2, Monument: 2, Beach: 2, Attraction: 3, Spot: 4 };
+
+function rankSpots(json, from, { limit = 30 } = {}) {
+  const { spots } = exploreParse(json);
+  const out = [];
+  for (const s of spots) {
+    const type = exSpotType(s.tags);
+    const name = s.tags.name || type;
+    const d = distanceM(from, s);
+    if (out.some((o) => o.type === type && distanceM(o, s) < 150)) continue; // the same viewpoint mapped twice
+    out.push({ id: s.id, name, type, named: !!s.tags.name, ele: s.tags.ele ? Math.round(parseFloat(s.tags.ele)) || null : null, lat: s.lat, lon: s.lon, distM: Math.round(d), bearing: exCompass(bearingDeg(from, s)) });
+  }
+  // named, more photogenic kinds first, then nearest
+  out.sort((a, b) => (b.named - a.named) || (EX_SPOT_RANK[a.type] - EX_SPOT_RANK[b.type]) || (a.distM - b.distM));
+  const top = out.slice(0, limit);
+  top.sort((a, b) => a.distM - b.distM);
+  return top;
+}
+
+// ---------------------------------------------------------------- day loop
+const EX_ROAD_FACTOR = 1.3; // real roads are about this much longer than a straight line
+
+// Picks a twisty road at a sensible distance for a loop of about targetM, plus a photo spot on the way back.
+// At most three stops, so the Google Maps link works on every phone.
+function planLoop(from, roads, spots, targetM) {
+  const cand = roads.filter((r) => {
+    const d = distanceM(from, exP(r.mid));
+    return d >= 0.12 * targetM && d <= 0.38 * targetM;
+  });
+  if (!cand.length) return null;
+  let best = null;
+  for (const r of cand) {
+    const est = EX_ROAD_FACTOR * (distanceM(from, exP(r.start)) + distanceM(exP(r.end), from)) + r.lengthM;
+    const fit = 1 - Math.min(1, Math.abs(est - targetM) / targetM);
+    const score = r.score * (0.35 + fit);
+    if (!best || score > best.score) best = { road: r, est, score };
+  }
+  const r = best.road;
+  const back = EX_ROAD_FACTOR * distanceM(exP(r.end), from);
+  let spot = null, extra = Infinity;
+  for (const s of spots || []) {
+    const via = EX_ROAD_FACTOR * (distanceM(exP(r.end), s) + distanceM(s, from)) - back;
+    if (via < extra && via < 0.2 * targetM && (s.named || s.type === 'Viewpoint')) { extra = via; spot = s; }
+  }
+  const stops = [
+    { kind: 'road-start', name: `Start of ${r.name}`, lat: r.start[0], lon: r.start[1] },
+    { kind: 'road-end', name: `End of ${r.name}`, lat: r.end[0], lon: r.end[1] },
+  ];
+  if (spot) stops.push({ kind: 'spot', name: spot.name, type: spot.type, lat: spot.lat, lon: spot.lon });
+  const estM = Math.round(best.est + (spot ? extra : 0));
+  return { road: r, spot, stops, estM };
+}
+
+// ---------------------------------------------------------------- Google Maps links (they do the real turn-by-turn)
+const exLL = (p) => `${(+p.lat).toFixed(5)},${(+p.lon).toFixed(5)}`;
+// Leaving out the origin makes Google Maps start from wherever the phone is, so the position is not in the link.
+function mapsDirUrl({ destination, waypoints = [], origin = null }) {
+  const q = ['api=1'];
+  if (origin) q.push('origin=' + encodeURIComponent(exLL(origin)));
+  q.push('destination=' + encodeURIComponent(exLL(destination)));
+  if (waypoints.length) q.push('waypoints=' + encodeURIComponent(waypoints.map(exLL).join('|')));
+  q.push('travelmode=driving');
+  return 'https://www.google.com/maps/dir/?' + q.join('&');
+}
+const mapsRoadUrl = (road) => mapsDirUrl({ waypoints: [exP(road.start), exP(road.mid)], destination: exP(road.end) });
+const mapsSpotUrl = (spot) => mapsDirUrl({ destination: spot });
+const mapsLoopUrl = (loop, home) => mapsDirUrl({ waypoints: loop.stops, destination: home });
+
+// ---------------------------------------------------------------- results cache (on the phone only)
+const exploreCacheKey = (kind, center, radiusM) => `mt.explore.v1.${kind}.${center.lat.toFixed(2)},${center.lon.toFixed(2)}.${Math.round(radiusM)}`;
+function exploreCacheGet(store, key, nowMs = Date.now()) {
+  try {
+    const v = JSON.parse(store.getItem(key) || 'null');
+    if (!v || !v.at || nowMs - v.at > EXPLORE_CACHE_DAYS * 864e5) return null;
+    return v.data;
+  } catch (e) { return null; }
+}
+function exploreCachePut(store, key, data, nowMs = Date.now(), keep = 8) {
+  try {
+    const mine = [];
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.startsWith('mt.explore.')) mine.push(k); }
+    const aged = mine.map((k) => { try { return [k, JSON.parse(store.getItem(k)).at || 0]; } catch (e) { return [k, 0]; } }).sort((a, b) => a[1] - b[1]);
+    while (aged.length >= keep) store.removeItem(aged.shift()[0]);
+    store.setItem(key, JSON.stringify({ at: nowMs, data }));
+  } catch (e) { /* storage full or blocked: just do not cache */ }
+}
+function exploreCacheClear(store) {
+  try {
+    const mine = [];
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.startsWith('mt.explore.')) mine.push(k); }
+    mine.forEach((k) => store.removeItem(k));
+  } catch (e) { /* nothing to clear */ }
+}
+
+
 // ---- svcexport.js
 // Service history export (a Pro feature): the rows, a CSV file, and a printable report for the shop or a buyer.
 
@@ -6646,6 +7052,7 @@ const ICON_PATHS = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   palette: '<circle cx="13.5" cy="6.5" r=".6"/><circle cx="17.5" cy="10.5" r=".6"/><circle cx="8.5" cy="7.5" r=".6"/><circle cx="6.5" cy="12.5" r=".6"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.83-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  map: '<path d="M14.1 5.1l-4.2-2.1a2 2 0 0 0-1.8 0L3.6 5.3A1 1 0 0 0 3 6.2v13.2a1 1 0 0 0 1.4.9l3.7-1.9a2 2 0 0 1 1.8 0l4.2 2.1a2 2 0 0 0 1.8 0l4.5-2.3a1 1 0 0 0 .6-.9V4.1a1 1 0 0 0-1.4-.9l-3.7 1.9a2 2 0 0 1-1.8 0z"/><path d="M15 5.8v15"/><path d="M9 3.2v15"/>',
 };
 const ic = (name, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
 
@@ -7781,6 +8188,7 @@ async function leaveSession(message) {
     Object.assign(S, freshData());
     rememberPlan(null);
     rideReset();
+    exploreReset();
     scoredMemo = { key: -1, val: null };
     UI.onbStep = 1;
     UI.proBusy = ''; UI.proMsg = '';
@@ -7913,6 +8321,7 @@ function homeView() {
     <div class="actions"><button class="btn pri" data-act="log" data-id="${esc(b.id)}">${ic('wrench')} Log service</button><button class="btn sec" data-act="mileage" data-id="${esc(b.id)}">Update mileage</button></div>
   </section>
   <button class="card ridecta" data-act="tab" data-tab="ride">${ic('gauge')}<span class="grow"><b>Ride</b><br><span class="small mut">Track a trip: distance, time, top speed${isPro() ? ' and lean angle' : ''}</span></span>${ic('chev')}</button>
+  <button class="card ridecta" data-act="tab" data-tab="explore">${ic('map')}<span class="grow"><b>Explore${isPro() ? '' : ' <span class="pill unset" style="margin-left:6px">Pro</span>'}</b><br><span class="small mut">Twisty roads, photo spots and day loops near you</span></span>${ic('chev')}</button>
   ${h.score == null ? `<div class="banner info">${ic('info')}<div>No health score yet. Tell MotoTrack when things were last done and it will work out what is due.</div></div>` : ''}
   ${unknown ? `<button class="banner" style="width:100%;text-align:left;font:inherit" data-act="go-setup">${ic('alert')}<div><b>${unknown} ${plural(unknown, 'item has', 'items have')} no starting point.</b> Tap to set when ${plural(unknown, 'it was', 'they were')} last done.</div></button>` : ''}
   <div class="sec"><h2 class="h2">Needs attention</h2><button class="link" data-act="tab" data-tab="maint">See all</button></div>
@@ -8409,6 +8818,7 @@ function rideView() {
     <p class="small mut" style="margin:6px 0 14px">Tracks distance, time and top speed from your phone’s GPS${pro ? ', plus an estimate of your lean angle' : ''}. Start it before you set off, and mount or pocket the phone. ${isNative() ? '' : 'It only records while this page is open and the screen is on.'}</p>
     ${picker}
     <button class="btn pri block" data-act="ride-start">${ic('gauge')} Start ride</button>
+    <button class="btn ghost block" style="margin-top:8px" data-act="tab" data-tab="explore">${ic('map')} Find a road to ride${pro ? '' : ' · Pro'}</button>
     <p class="tiny faint" style="margin-top:10px">Ride safely. Never look at or touch your phone while moving. Lean angle is an estimate with a few degrees of error. Trips stay private to you.</p>
   </div>${history}`;
 }
@@ -8421,6 +8831,221 @@ function openRideTripSheet(id) {
   <div class="stack" style="gap:10px;margin-top:12px">${plan ? `<button class="btn pri block" data-act="ride-odo" data-id="${esc(t.id)}">Add ${fmtDist(t.distM, t.unit || 'mi')} ${distUnitLabel(t.unit || 'mi')} to my odometer</button>` : ''}<button class="btn ghost block" data-act="ride-del-ask" data-id="${esc(t.id)}">Delete this ride</button></div>`;
   openSheet({ title: 'Ride', body: render1(null), full: true });
   S.repo.getRoute(id).then((route) => { const b = document.getElementById('sheetBody'); if (b && sheetOpen()) b.innerHTML = render1(route); }).catch(() => {});
+}
+
+
+// ---- views_explore.js
+// The Explore screen (Pro): find twisty roads, photo spots, gravel roads and day loops near the rider, then hand
+// the route to Google Maps for turn-by-turn directions. The math is in explore.js.
+// Plain script: shares one scope with the other modules after the build.
+//
+// How it behaves, so nothing here is a surprise:
+//  * Location is asked for only when the rider taps "Find near me", once, not continuously.
+//  * Only a rounded point (about 1 km) is sent to the OpenStreetMap search servers. The exact position stays on
+//    the phone and is used for distances and directions on screen.
+//  * Results are kept on this phone for up to a week (so the same area is not downloaded again) and are deleted
+//    on sign-out. Nothing about Explore is saved to the rider's account.
+
+const EX = {
+  kind: 'twisty', range: 1, loop: 1, pos: null, posAt: 0, seq: 0,
+  status: 'idle', // idle | locating | loading | ready | error
+  msg: '', note: '', res: null, skip: [], mem: new Map(),
+};
+
+function exploreReset() {
+  Object.assign(EX, { kind: 'twisty', range: 1, loop: 1, pos: null, posAt: 0, seq: EX.seq + 1, status: 'idle', msg: '', note: '', res: null, skip: [], mem: new Map() });
+  try { exploreCacheClear(localStorage); } catch (e) { /* no storage */ }
+}
+
+function exploreLocate() {
+  return new Promise((resolve, reject) => {
+    if (EX.pos && Date.now() - EX.posAt < 5 * 60000) { resolve(EX.pos); return; }
+    if (!rideSupported()) { reject({ code: 0 }); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { EX.pos = { lat: p.coords.latitude, lon: p.coords.longitude }; EX.posAt = Date.now(); resolve(EX.pos); },
+      reject,
+      { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 },
+    );
+  });
+}
+
+// Ranked results for one kind of search around a rounded point: memory, then this phone's cache, then the network.
+async function exploreGet(kind, center, radiusM, force) {
+  const key = exploreCacheKey(kind, center, radiusM);
+  if (!force && EX.mem.has(key)) return EX.mem.get(key);
+  let store = null;
+  try { store = localStorage; } catch (e) { /* none */ }
+  if (!force && store) { const hit = exploreCacheGet(store, key); if (hit) { EX.mem.set(key, hit); return hit; } }
+  const json = await exploreFetch(exploreQuery(kind, center, radiusM), {
+    onRetry: () => { EX.note = 'The free map service is busy. Still trying…'; if (S.tab === 'explore') render(); },
+  });
+  const data = kind === 'scenic' ? rankSpots(json, center) : rankRoads(json, center, { kind });
+  EX.mem.set(key, data);
+  if (store) exploreCachePut(store, key, data);
+  return data;
+}
+
+async function exploreFind() {
+  if (!isPro()) { openProSheet('explore'); return; }
+  if (EX.status === 'locating' || EX.status === 'loading') return;
+  EX.msg = ''; EX.note = ''; EX.status = 'locating';
+  render();
+  try { await exploreLocate(); } catch (e) {
+    EX.status = 'error';
+    EX.msg = e && e.code ? rideGeoMessage(e) : 'This phone or browser does not share its location with web pages.';
+    render();
+    return;
+  }
+  await exploreLoad();
+}
+
+const exploreRadius = () => {
+  const unit = rideUnit() === 'km' ? 'km' : 'mi';
+  return EX.kind === 'loop' ? Math.min(EXPLORE_LOOP_SEARCH_MAX_M, 0.4 * EXPLORE_LOOPS[unit][EX.loop].m) : EXPLORE_RANGES[unit][EX.range].m;
+};
+
+async function exploreLoad(force = false) {
+  if (!EX.pos) return exploreFind();
+  const kind = EX.kind;
+  const unit = rideUnit() === 'km' ? 'km' : 'mi';
+  const center = exploreRoundPos(EX.pos.lat, EX.pos.lon);
+  const radius = exploreRadius();
+  const seq = ++EX.seq;
+  EX.status = 'loading'; EX.msg = ''; EX.note = '';
+  render();
+  try {
+    let res;
+    if (kind === 'loop') {
+      const roads = await exploreGet('twisty', center, radius, force);
+      let spots = [];
+      try { spots = await exploreGet('scenic', center, radius, force); } catch (e) { /* a loop without a photo stop is still a loop */ }
+      res = { kind, roads, spots, target: EXPLORE_LOOPS[unit][EX.loop].m };
+    } else {
+      res = { kind, items: await exploreGet(kind, center, radius, force) };
+    }
+    if (seq !== EX.seq) return; // the rider changed the search while this was loading
+    EX.res = res;
+    EX.skip = [];
+    EX.status = 'ready';
+  } catch (e) {
+    if (seq !== EX.seq) return;
+    EX.status = 'error';
+    EX.msg = e && e.busy
+      ? 'The free OpenStreetMap service is too busy right now. Wait a minute and try again.'
+      : 'Could not reach the map service. Check your connection and try again.';
+  }
+  EX.note = '';
+  render();
+}
+
+// Distance and direction from the rider's exact position (the cached list was ranked from the rounded point).
+function exploreWhere(lat, lon, unit) {
+  const from = EX.pos;
+  if (!from) return '';
+  const d = distanceM(from, { lat, lon });
+  const n = mToUnit(d, unit);
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${distUnitLabel(unit)} ${exCompass(bearingDeg(from, { lat, lon }))}`;
+}
+
+function exploreRoadCard(r, unit, gravel) {
+  const len = mToUnit(r.lengthM, unit);
+  const facts = gravel
+    ? [`${len.toFixed(1)} ${distUnitLabel(unit)}`, r.surface ? r.surface.replace(/_/g, ' ') : 'unpaved']
+    : [`${len.toFixed(1)} ${distUnitLabel(unit)}`, `${r.corners} ${plural(r.corners, 'corner', 'corners')}`];
+  return `<div class="card excard">
+    <div class="row sb" style="gap:10px"><b class="ell">${esc(r.name)}</b><span class="pill ${gravel ? 'unset' : r.label === 'Very twisty' ? 'overdue' : r.label === 'Twisty' ? 'due' : 'coming'}">${esc(r.label)}</span></div>
+    <div class="routebox">${routeSvg([r.shape], 320, 130)}</div>
+    <div class="small mut" style="margin-top:8px">${esc(facts.join(' · '))} · starts ${esc(exploreWhere(r.start[0], r.start[1], unit))} of you</div>
+    <button class="btn pri block sm" style="margin-top:10px" data-act="open-link" data-url="${esc(mapsRoadUrl(r))}">${ic('map')} Ride it · directions</button>
+  </div>`;
+}
+
+function exploreSpotsHtml(items, unit) {
+  if (!items.length) return '<div class="card empty" style="padding:18px">No viewpoints or photo spots are mapped in this area yet. Try a bigger area.</div>';
+  return `<div class="list">${items.map((s) => `<button class="item" data-act="open-link" data-url="${esc(mapsSpotUrl(s))}"><span class="grow"><span class="t">${esc(s.name)}</span><br><span class="small mut">${esc(s.type)}${s.ele ? ` · ${fmtNum(unit === 'km' ? s.ele : Math.round(s.ele * 3.28084))} ${unit === 'km' ? 'm' : 'ft'} high` : ''} · ${esc(exploreWhere(s.lat, s.lon, unit))}</span></span>${ic('map')}</button>`).join('')}</div>`;
+}
+
+function exploreLoopHtml(res, unit) {
+  const roads = res.roads.filter((r) => !EX.skip.includes(r.id));
+  const loop = planLoop(EX.pos, roads, res.spots, res.target);
+  if (!loop) {
+    return `<div class="card empty" style="padding:18px">${EX.skip.length ? 'No more loops of this length around here.' : 'No twisty roads at the right distance for a loop this long.'} Try another length${EX.skip.length ? ' or start over' : ''}.</div>
+    ${EX.skip.length ? '<button class="btn sec block" style="margin-top:12px" data-act="ex-loop-reset">Show the first loop again</button>' : ''}`;
+  }
+  const n = mToUnit(loop.estM, unit);
+  const stops = loop.stops.map((s, i) => `<div class="item"><span class="exnum">${i + 1}</span><span class="grow"><span class="t">${esc(s.name)}</span>${s.type && s.type !== s.name ? `<br><span class="small mut">${esc(s.type)}</span>` : ''}</span></div>`).join('');
+  const off = (loop.estM - res.target) / res.target;
+  const asked = `${Math.round(mToUnit(res.target, unit))} ${distUnitLabel(unit)}`;
+  const fitNote = off < -0.3 ? `Shorter than the ${asked} you picked: there are no good twisty roads farther out in the area MotoTrack searched.`
+    : off > 0.3 ? `Longer than the ${asked} you picked: the nearest good twisty road is a fair way out.` : '';
+  const spotText = loop.spot ? (loop.spot.named ? loop.spot.name : `a ${loop.spot.type.toLowerCase()}`) : '';
+  return `<div class="card excard">
+    <div class="row sb"><b>About ${Math.round(n)} ${distUnitLabel(unit)} round trip</b><span class="pill ${loop.road.label === 'Very twisty' ? 'overdue' : 'due'}">${esc(loop.road.label)}</span></div>
+    <div class="small mut" style="margin-top:4px">Out to ${esc(loop.road.name)} (${mToUnit(loop.road.lengthM, unit).toFixed(1)} ${distUnitLabel(unit)}, ${loop.road.corners} corners)${loop.spot ? `, a stop at ${esc(spotText)}` : ''}, then home.</div>
+    ${fitNote ? `<div class="small" style="margin-top:6px;color:var(--due)">${esc(fitNote)}</div>` : ''}
+    <div class="routebox">${routeSvg([loop.road.shape], 320, 130)}</div>
+    <div class="list" style="margin-top:12px">${stops}<div class="item"><span class="exnum">${ic('home')}</span><span class="grow"><span class="t">Back to where you are now</span></span></div></div>
+    <button class="btn pri block" style="margin-top:12px" data-act="open-link" data-url="${esc(mapsLoopUrl(loop, EX.pos))}">${ic('map')} Start in Google Maps</button>
+    <button class="btn ghost block" style="margin-top:8px" data-act="ex-loop-next" data-id="${esc(loop.road.id)}">Show another loop</button>
+    <p class="tiny faint" style="margin-top:8px">The distance is an estimate. Google Maps shows the exact route and time once it opens.</p>
+  </div>`;
+}
+
+function exploreResultsHtml(unit) {
+  const res = EX.res;
+  if (!res || res.kind !== EX.kind) return '';
+  if (res.kind === 'loop') return exploreLoopHtml(res, unit);
+  if (res.kind === 'scenic') return exploreSpotsHtml(res.items, unit);
+  const gravel = res.kind === 'gravel';
+  if (!res.items.length) {
+    return `<div class="card empty" style="padding:18px">${gravel ? 'No legal gravel roads are mapped in this area. Tracks only show up where motorbikes are clearly allowed.' : 'No twisty roads found in this area.'} Try a bigger area.</div>`;
+  }
+  return res.items.map((r) => exploreRoadCard(r, unit, gravel)).join('');
+}
+
+function exploreView() {
+  const unit = rideUnit() === 'km' ? 'km' : 'mi';
+  const back = `<div class="sec" style="margin-top:6px"><h2 class="h2">Explore</h2><button class="link" data-act="tab" data-tab="home">Done</button></div>`;
+  const credit = `<p class="tiny faint" style="margin-top:16px">Map data © <a href="#" data-act="open-link" data-url="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Roads, access rules and spots are added by volunteers and can be wrong or out of date. Obey signs, closures and local laws, check the weather and ride within your limits. Directions open in Google Maps. Never use the phone while moving.</p>`;
+
+  if (!isPro()) {
+    return `${back}
+    <div class="card ridestart">
+      <div class="d" style="font-size:26px">Find your next ride</div>
+      <p class="small mut" style="margin:6px 0 12px">Explore finds the best riding around you and hands the route to Google Maps for turn-by-turn directions.</p>
+      <div class="perk">${ic('flame')}<div><b>Twisty roads</b><div class="small mut">Nearby roads ranked by how many real corners they have.</div></div></div>
+      <div class="perk">${ic('camera')}<div><b>Photo spots</b><div class="small mut">Viewpoints, mountain passes, waterfalls, lighthouses and more.</div></div></div>
+      <div class="perk">${ic('flag')}<div><b>Gravel roads</b><div class="small mut">Unpaved roads where motorbikes are allowed.</div></div></div>
+      <div class="perk">${ic('map')}<div><b>Day loops</b><div class="small mut">A round trip from your door through a twisty road and a photo stop.</div></div></div>
+      <button class="btn pri block" style="margin-top:12px" data-act="open-pro" data-feature="explore">See MotoTrack Pro</button>
+    </div>`;
+  }
+
+  const kinds = `<div class="chips" role="group" aria-label="What to find">${EXPLORE_KINDS.map((k) => `<button class="chip" data-act="ex-kind" data-kind="${k.key}" aria-pressed="${EX.kind === k.key}">${esc(k.label)}</button>`).join('')}</div>`;
+  const opts = EX.kind === 'loop'
+    ? `<div class="chips" role="group" aria-label="Loop length">${EXPLORE_LOOPS[unit].map((o, i) => `<button class="chip" data-act="ex-loop" data-i="${i}" aria-pressed="${EX.loop === i}">${esc(o.label)}</button>`).join('')}</div>`
+    : `<div class="chips" role="group" aria-label="Search area">${EXPLORE_RANGES[unit].map((o, i) => `<button class="chip" data-act="ex-range" data-i="${i}" aria-pressed="${EX.range === i}">Within ${esc(o.label)}</button>`).join('')}</div>`;
+  const busy = EX.status === 'locating' || EX.status === 'loading';
+  const intro = {
+    twisty: 'Paved roads near you, ranked by how many real corners they have.',
+    scenic: 'Viewpoints, mountain passes, waterfalls, lighthouses, castles and other places worth a photo.',
+    gravel: 'Unpaved public roads, and tracks only where motorbikes are clearly allowed.',
+    loop: 'A round trip from where you are, out through a twisty road and back via a photo stop.',
+  }[EX.kind];
+  const status = EX.status === 'locating' ? `<div class="banner info">${ic('info')}<div>Finding your location…</div></div>`
+    : EX.status === 'loading' ? `<div class="banner info">${ic('info')}<div>Searching OpenStreetMap near you…${EX.note ? `<br><span class="small">${esc(EX.note)}</span>` : ''}</div></div>`
+    : EX.status === 'error' ? `<div class="banner bad">${ic('alert')}<div>${esc(EX.msg)}</div></div>` : '';
+  const findLabel = busy ? 'Searching…' : EX.pos ? 'Search again here' : 'Find near me';
+  return `${back}
+  <div class="card ridestart">
+    ${kinds}${opts}
+    <p class="small mut" style="margin:2px 0 12px">${esc(intro)}</p>
+    <button class="btn pri block" data-act="ex-find" ${busy ? 'disabled' : ''}>${ic('map')} ${findLabel}</button>
+    ${EX.pos ? '' : '<p class="tiny faint" style="margin-top:10px">MotoTrack asks for your location once. Only your rough area (rounded to about 1 km) is sent to the OpenStreetMap search service. Nothing is saved to your account.</p>'}
+  </div>
+  ${status}
+  <div class="stack" style="gap:12px;margin-top:12px">${busy ? '' : exploreResultsHtml(unit)}</div>
+  ${credit}`;
 }
 
 
@@ -9107,7 +9732,7 @@ function render() {
   }
   $('#top').innerHTML = topHtml();
   $('#nav').innerHTML = tabsHtml();
-  const html = { home: homeView, maint: maintView, board: boardView, friends: friendsView, garage: garageView, ride: rideView }[S.tab]();
+  const html = { home: homeView, maint: maintView, board: boardView, friends: friendsView, garage: garageView, ride: rideView, explore: exploreView }[S.tab]();
   view.innerHTML = rideBannerHtml() + html;
   view.scrollTop = lastTab === S.tab ? keep : 0;
   lastTab = S.tab;
@@ -9203,6 +9828,13 @@ A['ride-odo'] = async (el) => {
 };
 A['ride-del-ask'] = (el) => openConfirm({ title: 'Delete this ride?', text: 'The ride and its route are removed. This cannot be undone.', label: 'Delete', act: 'ride-del', attrs: { id: el.dataset.id } });
 A['ride-del'] = async (el) => { const r = await rideDelete(el.dataset.id); if (r.ok) { closeSheet(true); toast('Ride deleted.'); render(); } };
+// explore (Pro)
+A['ex-find'] = () => { EX.posAt = 0; exploreFind(); };
+A['ex-kind'] = (el) => { EX.kind = el.dataset.kind; EX.msg = ''; if (EX.status === 'error') EX.status = 'idle'; if (EX.pos && isPro()) exploreLoad(); else render(); };
+A['ex-range'] = (el) => { EX.range = +el.dataset.i; if (EX.pos && isPro()) exploreLoad(); else render(); };
+A['ex-loop'] = (el) => { EX.loop = +el.dataset.i; EX.skip = []; if (EX.pos && isPro()) exploreLoad(); else render(); };
+A['ex-loop-next'] = (el) => { EX.skip.push(el.dataset.id); render(); };
+A['ex-loop-reset'] = () => { EX.skip = []; render(); };
 A['open-export'] = () => openExportSheet();
 A['open-about'] = () => openAboutSheet();
 A['select-export'] = () => { const b = $('#export-box'); if (b) { b.focus(); b.select(); } };
