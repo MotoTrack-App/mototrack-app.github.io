@@ -383,6 +383,57 @@ input[type='range'] { width: 100%; accent-color: var(--acc); min-height: 32px; }
 .plancard ul { margin: 8px 0 12px 18px; padding: 0; }
 .plancard li { margin: 3px 0; }
 
+/* Weekly challenges */
+.chcard .chrows { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.chrow { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 4px 8px; }
+.chrow .bar { grid-column: 2 / 4; height: 5px; }
+.chrow.me .grow { font-weight: 700; }
+.chrank { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--card2, rgba(255,255,255,.06)); color: var(--mut); }
+.chrank .ico { width: 15px; height: 15px; color: #e8b923; }
+.chpick { max-height: 240px; overflow: auto; }
+.chpick .item { cursor: pointer; }
+
+/* Shared routes */
+.rtcard { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.routemap.tappable { cursor: crosshair; }
+.pinrow { display: flex; gap: 10px; align-items: flex-start; }
+.pinimg { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: 12px; margin-bottom: 6px; }
+label.btn input[type=file] { display: none; }
+
+/* Season recap */
+.recapcta { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; font: inherit; color: #fff; margin-top: 12px; padding: 16px; cursor: pointer; background: linear-gradient(120deg, #ff6b2c, #b4235a 55%, #3b1c66); border: 0; }
+.recap { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: center; padding: 64px 28px 48px; color: #fff; overflow: hidden; }
+.recap.rc1 { background: linear-gradient(160deg, #ff6b2c, #3b1c66); }
+.recap.rc2 { background: linear-gradient(160deg, #0f9d8a, #102a43); }
+.recap.rc3 { background: linear-gradient(160deg, #6d28d9, #ec4899); }
+.recap.rc4 { background: linear-gradient(160deg, #f59e0b, #b91c1c); }
+.recap.rc5 { background: linear-gradient(160deg, #2563eb, #0f172a); }
+.recap.rc6 { background: linear-gradient(160deg, #111827, #b4235a); }
+.recap .rcbody { position: relative; z-index: 2; max-width: 520px; margin: 0 auto; width: 100%; pointer-events: none; }
+.recap .rcbody button, .recap .rcbody a { pointer-events: auto; }
+.rcsmall { font-size: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+.rcbig { font-family: var(--font-d); font-size: 40px; font-weight: 700; line-height: 1.05; margin-top: 8px; }
+.rchuge { font-family: var(--font-d); font-size: 96px; font-weight: 700; line-height: 1; margin-top: 10px; }
+.rchuge.rcname { font-size: 56px; }
+.rcline { font-size: 19px; margin-top: 16px; opacity: .92; line-height: 1.35; }
+.rcprog { position: absolute; top: 18px; left: 16px; right: 60px; display: flex; gap: 4px; z-index: 3; }
+.rcprog i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); }
+.rcprog i.on { background: #fff; }
+.rcclose { position: absolute; top: 8px; right: 10px; z-index: 4; color: #fff; }
+.rcnav { position: absolute; top: 0; bottom: 0; width: 50%; z-index: 1; background: transparent; border: 0; cursor: pointer; }
+.rcnav.prev { left: 0; } .rcnav.next { right: 0; }
+.rcbars { display: flex; align-items: flex-end; gap: 6px; height: 140px; margin-top: 18px; }
+.rcbar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.rcbar i { width: 100%; border-radius: 4px 4px 0 0; background: rgba(255,255,255,.45); }
+.rcbar.top i { background: #fff; }
+.rcbar span { font-size: 11px; opacity: .8; }
+.rcgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+.rcgrid div { background: rgba(255,255,255,.12); border-radius: 14px; padding: 14px; }
+.rcgrid b { display: block; font-family: var(--font-d); font-size: 34px; }
+.rcgrid span { font-size: 13px; opacity: .85; text-transform: uppercase; letter-spacing: .06em; }
+.rcbtns { display: flex; gap: 10px; margin-top: 24px; }
+.rcback { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; color: #fff; z-index: 3; }
+
 </style>
 </head>
 <body>
@@ -5325,6 +5376,39 @@ class Repo {
   async listGroups() { return safe(async () => (await this.db.collection('groups').get()).docs.map((d) => d.data()), []); }
   saveGroup(g) { return this.db.doc(`groups/${g.id}`).set(g); }
   deleteGroup(id) { return this.db.doc(`groups/${id}`).delete(); }
+
+  // ---- ride log (private and light: date, distance and time of each ride, one document per month). It feeds
+  // weekly challenges and the season recap for every plan; it is never shown as ride history.
+  async getRideLog(month) {
+    const s = await this.db.doc(`${this.P}/ridelog/months/${month}`).get();
+    return s.exists ? (s.data().items || []) : [];
+  }
+  saveRideLog(month, items) { return this.db.doc(`${this.P}/ridelog/months/${month}`).set({ items }); }
+  async listRideLog() {
+    return safe(async () => (await this.db.collection(`${this.P}/ridelog/months`).get()).docs.flatMap((d) => d.data().items || []), []);
+  }
+
+  // ---- weekly challenges (the database shows each rider only the challenges that are for them)
+  async listChallenges() { return safe(async () => listData(await this.db.collection('challenges').get()), []); }
+  saveChallenge(c) { return this.db.doc(`challenges/${c.id}`).set(c); }
+  deleteChallenge(id) { return this.db.doc(`challenges/${id}`).delete(); }
+  async listEntries(cid) { return safe(async () => listData(await this.db.collection(`challenges/${cid}/entries`).get()), []); }
+  async getMyEntry(cid) {
+    const s = await this.db.doc(`challenges/${cid}/entries/${this.uid}`).get();
+    return s.exists ? s.data() : null;
+  }
+  saveEntry(cid, e) { return this.db.doc(`challenges/${cid}/entries/${this.uid}`).set(e); }
+  deleteEntry(cid) { return this.db.doc(`challenges/${cid}/entries/${this.uid}`).delete(); }
+
+  // ---- shared routes and their pin photos
+  saveSharedRoute(r) { return this.db.doc(`routes/${this.uid}/items/${r.id}`).set(r); }
+  deleteSharedRoute(id) { return this.db.doc(`routes/${this.uid}/items/${id}`).delete(); }
+  async listRiderRoutes(uid) { return safe(async () => listData(await this.db.collection(`routes/${uid}/items`).get()), []); }
+  savePinPhoto(routeId, pinId, url) { return this.db.doc(`routes/${this.uid}/photos/${pinId}`).set({ route: routeId, url }); }
+  deletePinPhoto(pinId) { return this.db.doc(`routes/${this.uid}/photos/${pinId}`).delete(); }
+  async getPinPhoto(uid, pinId) {
+    return safe(async () => { const s = await this.db.doc(`routes/${uid}/photos/${pinId}`).get(); return s.exists ? s.data().url : null; }, null);
+  }
 }
 
 // Split full log entries into the minimal public ledger entries.
@@ -6874,6 +6958,466 @@ function exploreCacheClear(store) {
 }
 
 
+// ---- challenges.js
+// Weekly challenges between friends or inside a group. Pure: the tests feed it rides and ledger rows.
+//
+// A challenge lives at challenges/<id> and runs Monday to Sunday (the week is the Monday's date, like the rest of
+// the app's weeks). Each rider who joins keeps one entry at challenges/<id>/entries/<uid> with only what the
+// challenge needs: the rides that count (id, start time, distance) or the maintenance points of that week. The
+// database lets only the people a challenge is for read it, and lets each rider write only their own entry.
+//
+// Distances come from the rider's own phone, so a challenge is a friendly game, not a referee. Speed is never a
+// challenge (the app deliberately has no speed contests).
+
+
+const CH_KINDS = {
+  first_to: { key: 'first_to', label: 'First to the distance', short: 'Race to', needsGoal: true },
+  most_miles: { key: 'most_miles', label: 'Most distance this week', short: 'Most distance' },
+  most_rides: { key: 'most_rides', label: 'Most rides this week', short: 'Most rides' },
+  maint: { key: 'maint', label: 'Most maintenance points', short: 'Maintenance' },
+};
+const CH_MIN_RIDE_M = 8046.72; // a ride counts toward "most rides" from 5 miles (8 km)
+const CH_MAX_RIDERS = 50;
+const CH_GOALS = { mi: [50, 100, 150, 250, 500], km: [80, 150, 250, 400, 800] };
+const CH_M = { mi: 1609.344, km: 1000 };
+
+const chWeekEnd = (week) => addDays(week, 6);
+// The week a moment falls in, in the rider's own time zone.
+const chWeekOf = (ts) => weekStart(tsToYmd(ts));
+
+// status for a given day: 'upcoming' | 'active' | 'finished'
+function chStatus(ch, todayYmd) {
+  if (todayYmd < ch.week) return 'upcoming';
+  if (todayYmd > chWeekEnd(ch.week)) return 'finished';
+  return 'active';
+}
+
+// Makes a new challenge, or returns { error } with a message for the rider.
+// who = { scope: 'friends', invited: [uid...] } or { scope: 'group', groupId, members: [uid...] }
+function newChallenge({ id, owner, kind, goal = null, unit = 'mi', week, who, title = '', now = Date.now() }) {
+  if (!CH_KINDS[kind]) return { error: 'Pick a kind of challenge.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(week || '')) || weekStart(week) !== week) return { error: 'Pick the week.' };
+  if (week < chWeekOf(now)) return { error: 'That week is already over.' };
+  const u = unit === 'km' ? 'km' : 'mi';
+  let goalM = null;
+  if (kind === 'first_to') {
+    const g = Number(goal);
+    if (!Number.isFinite(g) || g < 5 || g > 5000) return { error: `Set a distance between 5 and 5000 ${u}.` };
+    goalM = Math.round(g * CH_M[u]);
+  }
+  let invited = [];
+  let groupId = null;
+  if (who && who.scope === 'group') {
+    groupId = String(who.groupId || '');
+    if (!groupId) return { error: 'Pick a group.' };
+  } else {
+    invited = [...new Set((who && who.invited) || [])].filter((x) => x && x !== owner);
+    if (!invited.length) return { error: 'Invite at least one friend.' };
+    if (invited.length + 1 > CH_MAX_RIDERS) return { error: `A challenge holds up to ${CH_MAX_RIDERS} riders.` };
+  }
+  const t = String(title || '').trim().slice(0, 60) || defaultTitle(kind, goalM, u);
+  return { id, owner, kind, goalM, unit: u, week, scope: groupId ? 'group' : 'friends', groupId, invited, title: t, createdAt: now };
+}
+
+function defaultTitle(kind, goalM, unit = 'mi') {
+  if (kind === 'first_to') return `First to ${Math.round(goalM / CH_M[unit])} ${unit}`;
+  return CH_KINDS[kind] ? CH_KINDS[kind].label : 'Challenge';
+}
+
+// Who a challenge is for (the database checks the same thing).
+function chIsFor(ch, uid, groups = []) {
+  if (!ch || !uid) return false;
+  if (ch.owner === uid) return true;
+  if (ch.scope === 'group') {
+    const g = groups.find((x) => x.id === ch.groupId);
+    return !!g && Array.isArray(g.members) && g.members.includes(uid);
+  }
+  return Array.isArray(ch.invited) && ch.invited.includes(uid);
+}
+
+// ---------------------------------------------------------------- entries
+// rides: [{ id, startedAt, endedAt?, distM }] (any rides; only those in the challenge week count)
+// rows: the rider's scored ledger rows (for maintenance challenges)
+function chEntry(ch, { uid, rides = [], rows = [], now = Date.now() }) {
+  const inWeek = rides.filter((r) => r && Number.isFinite(r.startedAt) && chWeekOf(r.startedAt) === ch.week && Number(r.distM) > 0);
+  const seen = new Set();
+  const list = [];
+  for (const r of inWeek.sort((a, b) => a.startedAt - b.startedAt)) {
+    const key = String(r.id || r.startedAt);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ id: key, at: r.startedAt, end: Number.isFinite(r.endedAt) ? r.endedAt : r.startedAt + (Number(r.movingMs) || 0), distM: Math.round(r.distM) });
+  }
+  const distM = list.reduce((s, r) => s + r.distM, 0);
+  const rideCount = list.filter((r) => r.distM >= CH_MIN_RIDE_M).length;
+  let reachedAt = null;
+  if (ch.kind === 'first_to' && ch.goalM) {
+    let sum = 0;
+    for (const r of list) { sum += r.distM; if (sum >= ch.goalM) { reachedAt = r.end; break; } }
+  }
+  let pts = 0;
+  if (ch.kind === 'maint') {
+    for (const r of rows) {
+      if (!r || !(r.pts > 0)) continue;
+      const ld = r.ld || tsToYmd(r.ts);
+      if (weekStart(ld) === ch.week) pts += r.pts;
+    }
+  }
+  return { uid, distM, rides: rideCount, pts, reachedAt, list: list.slice(-60), updatedAt: now };
+}
+
+// Merges a newly recorded ride into an existing entry (so a free account, which keeps only its latest trip, still
+// builds up its week).
+function chAddRide(ch, entry, ride, now = Date.now()) {
+  const prev = (entry && Array.isArray(entry.list)) ? entry.list : [];
+  const rides = prev.map((r) => ({ id: r.id, startedAt: r.at, endedAt: r.end, distM: r.distM }));
+  rides.push({ id: ride.id, startedAt: ride.startedAt, endedAt: ride.endedAt, movingMs: ride.movingMs, distM: ride.distM });
+  const next = chEntry(ch, { uid: entry ? entry.uid : ride.uid, rides, now });
+  if (ch.kind === 'maint' && entry) next.pts = entry.pts || 0;
+  return next;
+}
+
+// The value a rider is ranked by, and how to show it.
+function chScore(ch, e) {
+  if (!e) return 0;
+  if (ch.kind === 'maint') return e.pts || 0;
+  if (ch.kind === 'most_rides') return e.rides || 0;
+  return e.distM || 0;
+}
+
+// Ranked standings. entries: [{uid, ...}]. For "first to", riders who reached the goal come first, earliest first;
+// the rest follow by distance. A winner exists for "first to" as soon as someone reaches the goal, and for the
+// others only once the week is over and someone has more than zero.
+function chStandings(ch, entries, todayYmd) {
+  const status = chStatus(ch, todayYmd);
+  const rows = (entries || []).filter(Boolean).map((e) => ({ ...e, score: chScore(ch, e) }));
+  if (ch.kind === 'first_to') {
+    rows.sort((a, b) => {
+      const ra = a.reachedAt != null, rb = b.reachedAt != null;
+      if (ra !== rb) return ra ? -1 : 1;
+      if (ra) return a.reachedAt - b.reachedAt;
+      return b.score - a.score || String(a.uid).localeCompare(String(b.uid));
+    });
+  } else {
+    rows.sort((a, b) => b.score - a.score || (a.updatedAt || 0) - (b.updatedAt || 0) || String(a.uid).localeCompare(String(b.uid)));
+  }
+  let rank = 0, prev = null;
+  rows.forEach((r, i) => {
+    const key = ch.kind === 'first_to' ? (r.reachedAt != null ? 'r' + r.reachedAt : 's' + r.score) : String(r.score);
+    if (key !== prev) { rank = i + 1; prev = key; }
+    r.rank = rank;
+    r.progress = ch.kind === 'first_to' && ch.goalM ? Math.min(1, r.score / ch.goalM) : null;
+  });
+  let winners = [];
+  if (ch.kind === 'first_to') {
+    const first = rows.find((r) => r.reachedAt != null);
+    if (first) winners = rows.filter((r) => r.reachedAt === first.reachedAt).map((r) => r.uid);
+  } else if (status === 'finished' && rows.length && rows[0].score > 0) {
+    winners = rows.filter((r) => r.score === rows[0].score).map((r) => r.uid);
+  }
+  const top = rows.length ? Math.max(...rows.map((r) => r.score)) : 0;
+  if (ch.kind !== 'first_to') rows.forEach((r) => { r.progress = top > 0 ? r.score / top : 0; });
+  return { status, rows, winners };
+}
+
+
+// ---- routes.js
+// Shared routes: a rider posts a ride they enjoyed (its line on the map, a title, a note) and can drop pins with
+// photos along it. Pure: the tests feed it routes in [lat, lon] form, the same shape the ride recorder saves.
+//
+// Who can see a route is the rider's choice for each route: everyone, friends, or one group (the database enforces
+// it). Trimming the start and end is the rider's choice too, and off unless they turn it on: a route that begins
+// at home shows where home is, so the share screen says so.
+
+
+const ROUTE_VIS = { everyone: 'Everyone', friends: 'Friends only', group: 'One group' };
+const ROUTE_LIMITS = { titleMin: 2, titleMax: 60, noteMax: 500, captionMax: 140, pins: 10, points: 300, trimM: 400, minDistM: 1000 };
+const ROUTE_TAGS = ['Twisty', 'Scenic', 'Coastal', 'Mountain', 'Gravel', 'Easy cruise', 'Food stop'];
+
+const rtP = (p) => ({ lat: p[0], lon: p[1] });
+
+// Drops the first and last `m` metres of a route (across its segments).
+function trimEnds(segments, m) {
+  const segs = (segments || []).filter((s) => s && s.length >= 2).map((s) => s.map((p) => [p[0], p[1]]));
+  if (!(m > 0) || !segs.length) return segs;
+  const cut = (list) => {
+    let left = m;
+    const out = [];
+    for (const seg of list) {
+      if (left <= 0) { out.push(seg); continue; }
+      let i = 1;
+      let keep = null;
+      for (; i < seg.length; i++) {
+        const d = distanceM(rtP(seg[i - 1]), rtP(seg[i]));
+        if (d >= left) {
+          const t = left / d;
+          const a = seg[i - 1], b = seg[i];
+          keep = [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...seg.slice(i)];
+          left = 0;
+          break;
+        }
+        left -= d;
+      }
+      if (keep && keep.length >= 2) out.push(keep);
+    }
+    return out;
+  };
+  const front = cut(segs);
+  const back = cut(front.map((s) => s.slice().reverse()).reverse());
+  return back.map((s) => s.slice().reverse()).reverse();
+}
+
+function routeLength(segments) {
+  let m = 0;
+  for (const s of segments || []) for (let i = 1; i < s.length; i++) m += distanceM(rtP(s[i - 1]), rtP(s[i]));
+  return m;
+}
+
+// What gets posted: the line made smaller, its length, start, end and a box around it (for "near me").
+function routeForShare(segments, { trim = false } = {}) {
+  let segs = (segments || []).filter((s) => s && s.length >= 2);
+  if (trim) segs = trimEnds(segs, ROUTE_LIMITS.trimM);
+  const distM = routeLength(segs);
+  if (!segs.length || distM < ROUTE_LIMITS.minDistM) return null;
+  const small = simplifyRoute(segs.map((s) => s.map((p) => ({ lat: p[0], lon: p[1] }))), ROUTE_LIMITS.points).map((s) => s.map((p) => [+p[0].toFixed(5), +p[1].toFixed(5)]));
+  const flat = small.flat();
+  const lats = flat.map((p) => p[0]), lons = flat.map((p) => p[1]);
+  const box = [Math.min(...lats), Math.min(...lons), Math.max(...lats), Math.max(...lons)].map((v) => +v.toFixed(4));
+  return { segs: small, distM: Math.round(distM), start: flat[0], end: flat[flat.length - 1], box, trimmed: !!trim };
+}
+
+// A new route document, or { error }.
+function newRouteDoc({ id, uid, shape, title, note = '', tags = [], vis = 'everyone', groupId = null, area = '', now = Date.now() }) {
+  const t = String(title || '').trim();
+  if (t.length < ROUTE_LIMITS.titleMin || t.length > ROUTE_LIMITS.titleMax) return { error: `Give the route a name (${ROUTE_LIMITS.titleMin} to ${ROUTE_LIMITS.titleMax} letters).` };
+  if (!shape) return { error: 'This ride is too short to share (it needs at least 1 km of route).' };
+  if (!ROUTE_VIS[vis]) return { error: 'Choose who can see the route.' };
+  if (vis === 'group' && !groupId) return { error: 'Pick the group.' };
+  const n = String(note || '').trim();
+  if (n.length > ROUTE_LIMITS.noteMax) return { error: `Keep the note under ${ROUTE_LIMITS.noteMax} letters.` };
+  return {
+    id, uid, title: t, note: n, area: String(area || '').trim().slice(0, 60),
+    tags: (tags || []).filter((x) => ROUTE_TAGS.includes(x)).slice(0, 4),
+    vis, groupId: vis === 'group' ? groupId : null,
+    segs: shape.segs, distM: shape.distM, start: shape.start, end: shape.end, box: shape.box, trimmed: shape.trimmed,
+    pins: [], createdAt: now,
+  };
+}
+
+// A pin on a route: { id, lat, lon, caption, photo: true|false, at }
+function addPin(route, { id, lat, lon, caption = '', photo = false, now = Date.now() }) {
+  const pins = Array.isArray(route.pins) ? route.pins : [];
+  if (pins.length >= ROUTE_LIMITS.pins) return { error: `A route can have up to ${ROUTE_LIMITS.pins} pins.` };
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: 'That pin has no place on the map.' };
+  const c = String(caption || '').trim().slice(0, ROUTE_LIMITS.captionMax);
+  return { ...route, pins: [...pins, { id, lat: +lat.toFixed(5), lon: +lon.toFixed(5), caption: c, photo: !!photo, at: now }] };
+}
+const removePin = (route, pinId) => ({ ...route, pins: (route.pins || []).filter((p) => p.id !== pinId) });
+
+// The same projection the route map uses (trips.js routePath), so a tap on the map can become a place.
+function mapProjector(segs, w, h, pad = 12) {
+  const pts = (segs || []).flat();
+  if (pts.length < 2) return null;
+  let lat0 = 0;
+  for (const p of pts) lat0 += p[0];
+  lat0 /= pts.length;
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const xs = pts.map((p) => p[1] * kx), ys = pts.map((p) => -p[0]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const s = Math.min((w - 2 * pad) / Math.max(1e-9, maxX - minX), (h - 2 * pad) / Math.max(1e-9, maxY - minY));
+  const ox = pad + ((w - 2 * pad) - (maxX - minX) * s) / 2, oy = pad + ((h - 2 * pad) - (maxY - minY) * s) / 2;
+  return {
+    toXY: (p) => [ox + (p[1] * kx - minX) * s, oy + (-p[0] - minY) * s],
+    // the route point nearest to a tap (pins sit on the route)
+    nearest: (x, y) => {
+      let best = null, bd = Infinity;
+      for (const p of pts) {
+        const px = ox + (p[1] * kx - minX) * s, py = oy + (-p[0] - minY) * s;
+        const d = (px - x) ** 2 + (py - y) ** 2;
+        if (d < bd) { bd = d; best = p; }
+      }
+      return best;
+    },
+  };
+}
+
+// Points to hand to Google Maps to ride a shared route: its start, two points along it, and its end
+// (three stops at most, so the link works on every phone).
+function routeStops(route) {
+  const flat = (route.segs || []).flat();
+  if (flat.length < 2) return null;
+  const at = (f) => flat[Math.min(flat.length - 1, Math.round(f * (flat.length - 1)))];
+  return { waypoints: [flat[0], at(1 / 3), at(2 / 3)].map(rtP), destination: rtP(flat[flat.length - 1]) };
+}
+
+// Is the rider near a route? (box check with a margin, then distance to the start)
+function routeNear(route, pos, withinM) {
+  if (!pos || !route || !route.start) return true;
+  return distanceM(pos, rtP(route.start)) <= withinM;
+}
+
+
+// ---- recap.js
+// The season recap ("MotoTrack Wrapped"): a rider's season told in a few full-screen cards. Pure: the tests feed
+// it rides and maintenance rows. Each rider picks their own season (start and end month, January to December by
+// default), so the recap opens on the first day of their season's last month and stays open for 60 days after it
+// ends. Outside that window the recap shows the season so far. Everything here is worked out on the phone from the
+// rider's own data; nothing is shared unless the rider taps Share.
+
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const RECAP_STAYS_OPEN_DAYS = 60;
+const rcPad = (n) => String(n).padStart(2, '0');
+
+// settings.season = { start: 1..12, end: 1..12 }. Anything else means January to December.
+function normSeason(s) {
+  const ok = (m) => Number.isInteger(m) && m >= 1 && m <= 12;
+  const start = s && ok(s.start) ? s.start : 1;
+  const end = s && ok(s.end) ? s.end : 12;
+  return { start, end };
+}
+
+// One season that starts in `startYear`. A season like October to March runs into the next year.
+function seasonRange(season, startYear) {
+  const { start, end } = normSeason(season);
+  const endYear = end >= start ? startYear : startYear + 1;
+  const startYmd = `${startYear}-${rcPad(start)}-01`;
+  const endYmd = addDays(addMonths(`${endYear}-${rcPad(end)}-01`, 1), -1);
+  const label = startYear === endYear
+    ? (start === 1 && end === 12 ? `${startYear}` : `${MONTH_NAMES[start - 1].slice(0, 3)} to ${MONTH_NAMES[end - 1].slice(0, 3)} ${startYear}`)
+    : `${MONTH_NAMES[start - 1].slice(0, 3)} ${startYear} to ${MONTH_NAMES[end - 1].slice(0, 3)} ${endYear}`;
+  return {
+    key: `${startYear}-${rcPad(start)}`, startYmd, endYmd, label,
+    opensOn: `${endYear}-${rcPad(end)}-01`, closesOn: addDays(endYmd, RECAP_STAYS_OPEN_DAYS),
+  };
+}
+
+// Which season the recap is about today, and whether it is open:
+//   'open'        the recap is ready (from the first day of the season's last month to 60 days after it ends)
+//   'in-progress' the season is still going and the recap is not open yet: show the season so far
+//   'final'       between seasons, after the window closed: the last season, finished
+function seasonForRecap(season, todayYmd) {
+  const y = Number(todayYmd.slice(0, 4));
+  const seasons = [y - 2, y - 1, y, y + 1].map((yr) => seasonRange(season, yr));
+  const open = seasons.filter((s) => todayYmd >= s.opensOn && todayYmd <= s.closesOn).pop();
+  if (open) return { ...open, phase: 'open' };
+  const now = seasons.find((s) => todayYmd >= s.startYmd && todayYmd <= s.endYmd);
+  if (now) return { ...now, phase: 'in-progress' };
+  const done = seasons.filter((s) => s.endYmd < todayYmd).pop();
+  return { ...done, phase: 'final' };
+}
+
+// Fun comparisons for a distance. Road distances are rounded and given as "about".
+const RC_COMPARE = [
+  { m: 17703, text: (n) => `${fmtTimes(n)} the length of the Tail of the Dragon (318 curves in 11 miles)` },
+  { m: 3939700, text: (n) => `${fmtTimes(n)} the length of old Route 66` },
+  { m: 40075000, text: (n) => `${Math.round(n * 100)}% of the way around the Earth` },
+];
+function fmtTimes(n) { return n >= 10 ? `about ${Math.round(n)} times` : `about ${(Math.round(n * 10) / 10).toString()} times`; }
+function compareDistance(distM) {
+  if (!(distM > 0)) return '';
+  if (distM >= 8000000) return RC_COMPARE[2].text(distM / RC_COMPARE[2].m);
+  if (distM >= 800000) return RC_COMPARE[1].text(distM / RC_COMPARE[1].m);
+  return RC_COMPARE[0].text(distM / RC_COMPARE[0].m);
+}
+
+// rides: [{ id?, startedAt, distM, movingMs, leanMaxDeg?, bike? }]  (duplicates by start time are dropped)
+// rows: scored maintenance rows [{ kind, tier, pts, ld|ts }]
+// extra: { challengesJoined, challengesWon, routesShared, pinsDropped, bikes: [{id, name}] }
+function buildRecap(season, { rides = [], rows = [], extra = {} } = {}) {
+  const inSeason = (ymd) => ymd >= season.startYmd && ymd <= season.endYmd;
+  const seen = new Set();
+  const list = [];
+  for (const r of rides) {
+    if (!r || !Number.isFinite(r.startedAt) || !(r.distM > 0)) continue;
+    const ymd = tsToYmd(r.startedAt);
+    if (!inSeason(ymd) || seen.has(r.startedAt)) continue;
+    seen.add(r.startedAt);
+    list.push({ ...r, ymd });
+  }
+  list.sort((a, b) => a.startedAt - b.startedAt);
+  const distM = list.reduce((s, r) => s + r.distM, 0);
+  const movingMs = list.reduce((s, r) => s + (r.movingMs || 0), 0);
+  const longest = list.reduce((b, r) => (!b || r.distM > b.distM ? r : b), null);
+
+  // months of the season, in order, with their distance
+  const months = [];
+  for (let m = season.startYmd.slice(0, 7); m <= season.endYmd.slice(0, 7); m = addMonths(m + '-01', 1).slice(0, 7)) {
+    months.push({ key: m, name: MONTH_NAMES[Number(m.slice(5, 7)) - 1], distM: 0, rides: 0 });
+  }
+  for (const r of list) { const mo = months.find((x) => x.key === r.ymd.slice(0, 7)); if (mo) { mo.distM += r.distM; mo.rides++; } }
+  const bestMonth = months.reduce((b, m) => (m.distM > (b ? b.distM : 0) ? m : b), null);
+
+  const days = Array(7).fill(0);
+  const dayDist = Array(7).fill(0);
+  for (const r of list) { const i = (new Date(parseYmd(r.ymd)).getUTCDay() + 6) % 7; days[i]++; dayDist[i] += r.distM; }
+  // the day with the most rides; a tie goes to the day with more distance
+  let favDayIdx = -1;
+  for (let i = 0; i < 7; i++) if (days[i] > 0 && (favDayIdx < 0 || days[i] > days[favDayIdx] || (days[i] === days[favDayIdx] && dayDist[i] > dayDist[favDayIdx]))) favDayIdx = i;
+  const weekendShare = list.length ? (days[5] + days[6]) / list.length : 0;
+
+  const byBike = new Map();
+  for (const r of list) if (r.bike) byBike.set(r.bike, (byBike.get(r.bike) || 0) + r.distM);
+  let topBike = null;
+  for (const [id, m] of byBike) if (!topBike || m > topBike.distM) topBike = { id, distM: m };
+  if (topBike) { const b = (extra.bikes || []).find((x) => x.id === topBike.id); topBike.name = b ? b.name : ''; }
+
+  const leans = list.map((r) => r.leanMaxDeg).filter((x) => Number.isFinite(x));
+  const leanMax = leans.length ? Math.max(...leans) : null;
+
+  const mrows = rows.filter((r) => r && r.kind === 'log' && inSeason(r.ld || tsToYmd(r.ts)));
+  const services = mrows.length;
+  const onTime = mrows.filter((r) => r.tier === 'ontime' || r.tier === 'first').length;
+  const pts = rows.filter((r) => r && r.pts > 0 && inSeason(r.ld || tsToYmd(r.ts))).reduce((s, r) => s + r.pts, 0);
+
+  const out = {
+    season, rides: list.length, distM, movingMs, avgM: list.length ? distM / list.length : 0,
+    longest: longest ? { distM: longest.distM, ymd: longest.ymd } : null,
+    months, bestMonth: bestMonth && bestMonth.distM > 0 ? bestMonth : null,
+    favDay: favDayIdx >= 0 ? DAY_NAMES[favDayIdx] : null, weekendShare,
+    topBike, leanMax, services, onTime, onTimeShare: services ? onTime / services : 0, pts,
+    challengesJoined: extra.challengesJoined || 0, challengesWon: extra.challengesWon || 0,
+    routesShared: extra.routesShared || 0, pinsDropped: extra.pinsDropped || 0,
+    compare: compareDistance(distM),
+  };
+  out.persona = persona(out);
+  return out;
+}
+
+// One title for the season. The first rule that fits wins.
+const PERSONAS = [
+  { key: 'competitor', name: 'The Competitor', line: 'You came to win, and you did.', test: (r) => r.challengesWon >= 2 },
+  { key: 'trailblazer', name: 'The Trailblazer', line: 'You found the good roads and shared them.', test: (r) => r.routesShared >= 3 || r.pinsDropped >= 5 },
+  { key: 'longhauler', name: 'The Long Hauler', line: 'Why ride 20 miles when you can ride 200?', test: (r) => r.rides >= 3 && r.avgM >= 96560 },
+  { key: 'carver', name: 'The Corner Carver', line: 'Straight roads are just the bits between corners.', test: (r) => r.leanMax != null && r.leanMax >= 40 && r.rides >= 3 },
+  { key: 'daily', name: 'The Daily Rider', line: 'Rain or shine, the bike was the way to go.', test: (r) => r.rides >= 40 },
+  { key: 'weekend', name: 'The Weekend Warrior', line: 'Saturdays and Sundays belonged to the road.', test: (r) => r.rides >= 6 && r.weekendShare >= 0.7 },
+  { key: 'wrench', name: 'The Wrench', line: 'Your bike has never been in better shape.', test: (r) => r.services >= 6 && r.onTimeShare >= 0.6 },
+  { key: 'explorer', name: 'The Explorer', line: 'Every ride a new direction.', test: (r) => r.rides >= 10 },
+  { key: 'starter', name: 'The Rider', line: 'Every season starts with one ride. Here is to the next one.', test: () => true },
+];
+function persona(r) { const p = PERSONAS.find((x) => x.test(r)); return { key: p.key, name: p.name, line: p.line }; }
+
+// A short text version for sharing.
+function recapShareText(r, unitLabel, toUnit) {
+  const d = Math.round(toUnit(r.distM));
+  const lines = [`My ${r.season.label} riding season on MotoTrack:`, `${d.toLocaleString('en-US')} ${unitLabel} over ${r.rides} ${r.rides === 1 ? 'ride' : 'rides'}`];
+  if (r.longest) lines.push(`Longest ride: ${Math.round(toUnit(r.longest.distM))} ${unitLabel}`);
+  if (r.services) lines.push(`${r.services} services logged`);
+  lines.push(`I'm ${r.persona.name}.`);
+  return lines.join('\n');
+}
+
+// rides that a route or ride log already counted (helper for "ride log" docs): merges by start time
+function mergeRides(...lists) {
+  const map = new Map();
+  for (const l of lists) for (const r of l || []) if (r && Number.isFinite(r.startedAt) && !map.has(r.startedAt)) map.set(r.startedAt, r);
+  return [...map.values()].sort((a, b) => a.startedAt - b.startedAt);
+}
+
+
+
 // ---- svcexport.js
 // Service history export (a Gold feature): the rows, a CSV file, and a printable report for the shop or a buyer.
 
@@ -8233,6 +8777,7 @@ async function leaveSession(message) {
     rememberPlan(null);
     rideReset();
     exploreReset();
+    playReset();
     scoredMemo = { key: -1, val: null };
     UI.onbStep = 1;
     UI.proBusy = ''; UI.proMsg = '';
@@ -8270,6 +8815,303 @@ function queueReminderSync() {
 // ---- data export (backup)
 function exportData() {
   return JSON.stringify({ app: 'MotoTrack', exported: new Date().toISOString(), settings: { ...S.settings, ackRem: undefined }, bikes: S.bikes, logs: S.logs }, null, 2);
+}
+
+
+// ---- play.js
+// Weekly challenges, shared routes and the season recap: loading, saving and keeping them up to date.
+// Plain script: shares one scope with the other modules after the build. The math is in challenges.js, routes.js
+// and recap.js; the screens are in views_play.js.
+
+const PLAY = {
+  ch: { list: null, loading: false, entries: {}, msg: '', at: 0 },
+  routes: { list: null, loading: false, near: false, pos: null, err: '', photos: {}, draft: null, busy: false },
+  recap: { data: null, loading: false, slide: 0, open: false },
+  pins: [], // pins dropped during the ride being recorded: [{ id, lat, lon, at }]
+};
+
+function playReset() {
+  PLAY.ch = { list: null, loading: false, entries: {}, msg: '', at: 0 };
+  PLAY.routes = { list: null, loading: false, near: false, pos: null, err: '', photos: {}, draft: null, busy: false };
+  PLAY.recap = { data: null, loading: false, slide: 0, open: false };
+  PLAY.pins = [];
+}
+
+// ---------------------------------------------------------------- the ride log
+const rideLogItem = (s) => ({
+  id: String(s.id || s.startedAt), startedAt: s.startedAt, endedAt: s.endedAt, distM: s.distM, movingMs: s.movingMs,
+  leanMaxDeg: s.leanMaxDeg == null ? null : s.leanMaxDeg, bike: s.bike || null, unit: s.unit || 'mi',
+});
+
+// Every ride the rider knows about: the light ride log plus (for Gold and Diamond) the trip history.
+async function playAllRides() {
+  let log = [];
+  let trips = [];
+  try { log = await S.repo.listRideLog(); } catch (e) { log = []; }
+  try { trips = isPro() ? await S.repo.listTrips(500) : (RIDE.trips || []); } catch (e) { trips = []; }
+  return mergeRides(log, trips.map(rideLogItem));
+}
+
+// Called after a ride is saved (ride.js). Never throws: a ride is saved even if this part fails.
+async function playOnRide(summary) {
+  if (!summary || !Number.isFinite(summary.startedAt)) return;
+  const item = rideLogItem(summary);
+  try {
+    const month = tsToYmd(item.startedAt).slice(0, 7);
+    const items = await S.repo.getRideLog(month);
+    if (!items.some((x) => x.startedAt === item.startedAt)) { items.push(item); await S.repo.saveRideLog(month, items.slice(-400)); }
+  } catch (e) { console.warn('[mototrack] ride log not saved', e && e.message); }
+  PLAY.recap.data = null;
+  try {
+    if (!canSocial()) return;
+    if (!PLAY.ch.list) await loadChallenges();
+    const week = chWeekOf(item.startedAt);
+    for (const ch of PLAY.ch.list || []) {
+      if (ch.kind === 'maint' || ch.week !== week) continue;
+      const mine = (PLAY.ch.entries[ch.id] || []).find((e) => e.uid === S.uid);
+      if (!mine) continue;
+      const next = chAddRide(ch, mine, { ...item, uid: S.uid });
+      await S.repo.saveEntry(ch.id, next);
+      PLAY.ch.entries[ch.id] = [...(PLAY.ch.entries[ch.id] || []).filter((e) => e.uid !== S.uid), next];
+    }
+  } catch (e) { console.warn('[mototrack] challenge not updated', e && e.message); }
+}
+
+// ---------------------------------------------------------------- challenges
+const canSocial = () => S.mode === 'supabase' || S.mode === 'cloud';
+
+async function loadChallenges(force = false) {
+  if (!canSocial()) { PLAY.ch.list = []; return; }
+  if (PLAY.ch.loading || (PLAY.ch.list && !force && Date.now() - PLAY.ch.at < 60000)) return;
+  PLAY.ch.loading = true;
+  try {
+    const from = addDays(weekStart(today()), -35);
+    const all = await S.repo.listChallenges();
+    const list = all.filter((c) => c && c.week >= from).sort((a, b) => (b.week.localeCompare(a.week)) || (b.createdAt || 0) - (a.createdAt || 0));
+    const entries = {};
+    await pmap(list, async (c) => { entries[c.id] = await S.repo.listEntries(c.id); });
+    PLAY.ch.list = list;
+    PLAY.ch.entries = entries;
+    PLAY.ch.at = Date.now();
+    await resolvePeople(list.flatMap((c) => [c.owner, ...(c.invited || []), ...(entries[c.id] || []).map((e) => e.uid)]));
+    await refreshMyEntries();
+  } catch (e) {
+    PLAY.ch.list = PLAY.ch.list || [];
+  }
+  PLAY.ch.loading = false;
+}
+
+// Keeps this rider's entries in running challenges up to date (rides that were missed, maintenance points).
+async function refreshMyEntries() {
+  const running = (PLAY.ch.list || []).filter((c) => chStatus(c, today()) !== 'finished' && (PLAY.ch.entries[c.id] || []).some((e) => e.uid === S.uid));
+  if (!running.length) return;
+  const rides = running.some((c) => c.kind !== 'maint') ? await playAllRides() : [];
+  const rows = myScored().rows;
+  for (const c of running) {
+    const mine = (PLAY.ch.entries[c.id] || []).find((e) => e.uid === S.uid);
+    const fresh = chEntry(c, { uid: S.uid, rides, rows });
+    // keep rides the entry already counted (a free account may no longer have them on the phone)
+    const merged = c.kind === 'maint' ? fresh : chEntry(c, { uid: S.uid, rides: mergeRides(rides, (mine.list || []).map((r) => ({ id: r.id, startedAt: r.at, endedAt: r.end, distM: r.distM }))), rows });
+    if (merged.distM !== mine.distM || merged.rides !== mine.rides || merged.pts !== mine.pts || merged.reachedAt !== mine.reachedAt) {
+      try { await S.repo.saveEntry(c.id, merged); PLAY.ch.entries[c.id] = [...PLAY.ch.entries[c.id].filter((e) => e.uid !== S.uid), merged]; } catch (e) { /* try again next time */ }
+    }
+  }
+}
+
+async function createChallenge(form) {
+  const c = newChallenge({ ...form, id: newId('ch'), owner: S.uid, unit: S.settings.unit || 'mi', now: Date.now() });
+  if (c.error) return { ok: false, error: c.error };
+  if (c.scope === 'group') {
+    const g = S.social.groups.find((x) => x.id === c.groupId);
+    if (!g || !g.members.includes(S.uid)) return { ok: false, error: 'Pick a group you are in.' };
+  }
+  try {
+    await S.repo.saveChallenge(c);
+    PLAY.ch.list = [c, ...(PLAY.ch.list || [])];
+    PLAY.ch.entries[c.id] = [];
+    await joinChallenge(c.id);
+    return { ok: true, challenge: c };
+  } catch (e) {
+    return { ok: false, error: /friends/.test(String(e && e.message)) ? 'You can only invite your friends.' : 'Could not start the challenge. Check your connection.' };
+  }
+}
+
+async function joinChallenge(id) {
+  const c = (PLAY.ch.list || []).find((x) => x.id === id);
+  if (!c) return { ok: false, error: 'That challenge is gone.' };
+  try {
+    const rides = c.kind === 'maint' ? [] : await playAllRides();
+    const e = chEntry(c, { uid: S.uid, rides, rows: myScored().rows });
+    await S.repo.saveEntry(id, e);
+    PLAY.ch.entries[id] = [...(PLAY.ch.entries[id] || []).filter((x) => x.uid !== S.uid), e];
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: /over/.test(String(e && e.message)) ? 'This challenge is over.' : 'Could not join. Check your connection.' };
+  }
+}
+
+async function leaveChallenge(id) {
+  try { await S.repo.deleteEntry(id); PLAY.ch.entries[id] = (PLAY.ch.entries[id] || []).filter((x) => x.uid !== S.uid); return { ok: true }; } catch (e) { return { ok: false, error: 'Could not leave. Check your connection.' }; }
+}
+async function deleteChallenge(id) {
+  try { await S.repo.deleteChallenge(id); PLAY.ch.list = (PLAY.ch.list || []).filter((x) => x.id !== id); delete PLAY.ch.entries[id]; return { ok: true }; } catch (e) { return { ok: false, error: 'Could not delete it. Check your connection.' }; }
+}
+
+// ---------------------------------------------------------------- shared routes
+async function loadRoutes(force = false) {
+  if (PLAY.routes.loading || (PLAY.routes.list && !force)) return;
+  PLAY.routes.loading = true;
+  PLAY.routes.err = '';
+  try {
+    let box = null;
+    if (PLAY.routes.near && PLAY.routes.pos) {
+      const p = PLAY.routes.pos;
+      box = [p.lat - 0.6, p.lon - 0.8, p.lat + 0.6, p.lon + 0.8]; // about 65 km around
+    }
+    let list;
+    if (S.mode === 'supabase' && S.client) list = (await S.client.rpc('routes_recent', { p_limit: 60, p_box: box })) || [];
+    else list = await S.repo.listRiderRoutes(S.uid);
+    PLAY.routes.list = list.filter((r) => r && r.id && r.uid && !(S.blocked || []).includes(r.uid)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    await resolvePeople(PLAY.routes.list.map((r) => r.uid));
+  } catch (e) {
+    PLAY.routes.err = 'Could not load routes. Check your connection.';
+    PLAY.routes.list = PLAY.routes.list || [];
+  }
+  PLAY.routes.loading = false;
+}
+
+// Starts sharing a recorded route (segments of [lat, lon]).
+function startRouteShare(segments, { pins = [] } = {}) {
+  PLAY.routes.draft = { segments, title: '', area: '', note: '', tags: [], vis: 'everyone', groupId: '', trim: false, pins, err: '' };
+}
+
+async function postRouteShare() {
+  const d = PLAY.routes.draft;
+  if (!d) return { ok: false };
+  const shape = routeForShare(d.segments, { trim: d.trim });
+  let r = newRouteDoc({ id: newId('rt'), uid: S.uid, shape, title: d.title, note: d.note, tags: d.tags, vis: d.vis, groupId: d.groupId || null, area: d.area, now: Date.now() });
+  if (r.error) return { ok: false, error: r.error };
+  // pins dropped during the ride, without photos yet. When the rider hid the start and end, a pin in those hidden
+  // stretches would give them away, so it is left out.
+  const flat = (d.segments || []).flat();
+  const ends = flat.length ? [flat[0], flat[flat.length - 1]].map((p) => ({ lat: p[0], lon: p[1] })) : [];
+  const hidden = (p) => d.trim && ends.some((e) => distanceM(e, p) < ROUTE_LIMITS.trimM + 100);
+  for (const p of (d.pins || []).filter((x) => !hidden(x))) {
+    const next = addPin(r, { id: newId('pn'), lat: p.lat, lon: p.lon, caption: '', photo: false, now: p.at || Date.now() });
+    if (!next.error) r = next;
+  }
+  try {
+    await S.repo.saveSharedRoute(r);
+    // add it to the list only if the list was loaded; otherwise the Routes screen loads everything, this one included
+    if (PLAY.routes.list) PLAY.routes.list = [r, ...PLAY.routes.list.filter((x) => x.id !== r.id)];
+    PLAY.routes.draft = null;
+    PLAY.recap.data = null;
+    return { ok: true, route: r };
+  } catch (e) {
+    return { ok: false, error: /group/.test(String(e && e.message)) ? 'You can only share with a group you are in.' : 'Could not share the route. Check your connection.' };
+  }
+}
+
+const findRoute = (uid, id) => (PLAY.routes.list || []).find((r) => r.uid === uid && r.id === id);
+
+async function saveRouteChange(r) {
+  try { await S.repo.saveSharedRoute(r); PLAY.routes.list = (PLAY.routes.list || []).map((x) => (x.uid === r.uid && x.id === r.id ? r : x)); return { ok: true }; } catch (e) { return { ok: false, error: 'Could not save. Check your connection.' }; }
+}
+
+// A pin at a place on the route, with an optional photo (a File from the picker) and caption.
+async function addRoutePin(routeId, { lat, lon, caption, file }) {
+  const r = findRoute(S.uid, routeId);
+  if (!r) return { ok: false, error: 'That route is gone.' };
+  const pinId = newId('pn');
+  let url = null;
+  if (file) {
+    try { url = await downscale(file, 800, 0.6); } catch (e) { return { ok: false, error: 'That image could not be read. Try a different photo.' }; }
+    if (url.length > 190000) return { ok: false, error: 'That photo is too large even after shrinking it. Try another one.' };
+  }
+  const next = addPin(r, { id: pinId, lat, lon, caption, photo: !!url });
+  if (next.error) return { ok: false, error: next.error };
+  const saved = await saveRouteChange(next);
+  if (!saved.ok) return saved;
+  if (url) {
+    try { await S.repo.savePinPhoto(routeId, pinId, url); PLAY.routes.photos[`${S.uid}/${pinId}`] = url; } catch (e) { return { ok: false, error: 'The pin was added but its photo could not be saved.' }; }
+  }
+  return { ok: true };
+}
+
+async function setPinPhoto(routeId, pinId, file) {
+  const r = findRoute(S.uid, routeId);
+  if (!r) return { ok: false, error: 'That route is gone.' };
+  let url;
+  try { url = await downscale(file, 800, 0.6); } catch (e) { return { ok: false, error: 'That image could not be read. Try a different photo.' }; }
+  if (url.length > 190000) return { ok: false, error: 'That photo is too large even after shrinking it. Try another one.' };
+  try {
+    await S.repo.savePinPhoto(routeId, pinId, url);
+    PLAY.routes.photos[`${S.uid}/${pinId}`] = url;
+    return saveRouteChange({ ...r, pins: r.pins.map((p) => (p.id === pinId ? { ...p, photo: true } : p)) });
+  } catch (e) { return { ok: false, error: 'Could not save the photo. Check your connection.' }; }
+}
+
+async function deleteRoutePin(routeId, pinId) {
+  const r = findRoute(S.uid, routeId);
+  if (!r) return { ok: false };
+  const res = await saveRouteChange(removePin(r, pinId));
+  if (res.ok) { try { await S.repo.deletePinPhoto(pinId); } catch (e) { /* the pin is gone either way */ } }
+  return res;
+}
+
+async function deleteSharedRoute(routeId) {
+  try { await S.repo.deleteSharedRoute(routeId); PLAY.routes.list = (PLAY.routes.list || []).filter((r) => !(r.uid === S.uid && r.id === routeId)); return { ok: true }; } catch (e) { return { ok: false, error: 'Could not delete it. Check your connection.' }; }
+}
+
+function loadPinPhoto(uid, pinId) {
+  const key = `${uid}/${pinId}`;
+  if (key in PLAY.routes.photos) return;
+  PLAY.routes.photos[key] = null;
+  S.repo.getPinPhoto(uid, pinId).then((url) => {
+    PLAY.routes.photos[key] = url || '';
+    const img = document.querySelector(`[data-pinphoto="${CSS.escape(key)}"]`);
+    if (img && url) { img.src = url; img.hidden = false; }
+  }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- the season recap
+async function loadRecap(force = false) {
+  if (PLAY.recap.loading || (PLAY.recap.data && !force)) return;
+  PLAY.recap.loading = true;
+  try {
+    const season = seasonForRecap(S.settings.season, today());
+    const rides = await playAllRides();
+    const inSeason = (ymd) => ymd >= season.startYmd && ymd <= season.endYmd;
+    if (canSocial() && !PLAY.ch.list) await loadChallenges();
+    const joined = (PLAY.ch.list || []).filter((c) => inSeason(c.week) && (PLAY.ch.entries[c.id] || []).some((e) => e.uid === S.uid));
+    const won = joined.filter((c) => chStandings(c, PLAY.ch.entries[c.id] || [], today()).winners.includes(S.uid));
+    let mine = [];
+    try { mine = await S.repo.listRiderRoutes(S.uid); } catch (e) { mine = []; }
+    const shared = mine.filter((r) => inSeason(tsToYmd(r.createdAt || 0)));
+    PLAY.recap.data = buildRecap(season, {
+      rides, rows: myScored().rows,
+      extra: {
+        bikes: realBikes().map((b) => ({ id: b.id, name: bikeName(b) })),
+        challengesJoined: joined.length, challengesWon: won.length,
+        routesShared: shared.length, pinsDropped: shared.reduce((n, r) => n + (r.pins || []).length, 0),
+      },
+    });
+  } catch (e) {
+    console.warn('[mototrack] recap failed', e && e.message);
+    PLAY.recap.data = null;
+  }
+  PLAY.recap.loading = false;
+}
+
+async function setSeason(start, end) {
+  const s = Number(start), e = Number(end);
+  if (!(s >= 1 && s <= 12 && e >= 1 && e <= 12)) return { ok: false, error: 'Pick two months.' };
+  try {
+    S.settings = { ...S.settings, season: { start: s, end: e } };
+    await S.repo.saveSettings(S.settings);
+    PLAY.recap.data = null;
+    return { ok: true };
+  } catch (err) { return { ok: false, error: 'Could not save. Check your connection.' }; }
 }
 
 
@@ -8365,6 +9207,8 @@ function homeView() {
     <div class="actions"><button class="btn pri" data-act="log" data-id="${esc(b.id)}">${ic('wrench')} Log service</button><button class="btn sec" data-act="mileage" data-id="${esc(b.id)}">Update mileage</button></div>
   </section>
   <button class="card ridecta" data-act="tab" data-tab="ride">${ic('gauge')}<span class="grow"><b>Ride</b><br><span class="small mut">Track a trip: distance, time, top speed${isPro() ? ' and lean angle' : ''}</span></span>${ic('chev')}</button>
+  ${recapCardHtml()}
+  <button class="card ridecta" data-act="tab" data-tab="routes">${ic('flag')}<span class="grow"><b>Routes</b><br><span class="small mut">Roads other riders loved, with photo pins</span></span>${ic('chev')}</button>
   <button class="card ridecta" data-act="tab" data-tab="explore">${ic('map')}<span class="grow"><b>Explore${isDiamond() ? '' : ' <span class="pill unset" style="margin-left:6px">Diamond</span>'}</b><br><span class="small mut">Twisty roads, photo spots and day loops near you</span></span>${ic('chev')}</button>
   ${h.score == null ? `<div class="banner info">${ic('info')}<div>No health score yet. Tell MotoTrack when things were last done and it will work out what is due.</div></div>` : ''}
   ${unknown ? `<button class="banner" style="width:100%;text-align:left;font:inherit" data-act="go-setup">${ic('alert')}<div><b>${unknown} ${plural(unknown, 'item has', 'items have')} no starting point.</b> Tap to set when ${plural(unknown, 'it was', 'they were')} last done.</div></button>` : ''}
@@ -8440,6 +9284,8 @@ function garageView() {
     ${rowBtn('open-username', 'Username', '@' + (s.username || ''))}
     ${rowBtn('open-theme', 'Appearance', isPro() ? themeById(currentAppearance().theme).name : 'Gold')}
     ${rowBtn('open-lead', 'Due soon warning', leadText)}
+    ${rowBtn('season-open', 'Riding season', (() => { const n = normSeason(s.season); return `${MONTH_NAMES[n.start - 1].slice(0, 3)} to ${MONTH_NAMES[n.end - 1].slice(0, 3)}`; })())}
+    ${rowBtn('recap-open', 'Season recap', seasonForRecap(s.season, today()).phase === 'open' ? 'Ready' : 'So far')}
     <div class="item"><span class="grow"><span class="t">In-app reminders</span><br><span class="small mut">Show due and overdue items under the bell</span></span><button class="toggle" data-act="toggle-remind" role="switch" aria-checked="${s.remind}" aria-label="In-app reminders" aria-pressed="${s.remind}"></button></div>
     ${rowBtn('how-points', 'How points work', '')}
     ${rowBtn('open-svc-export', 'Export service history', isPro() ? '' : 'Gold')}
@@ -8537,7 +9383,7 @@ function friendRow(uid) {
 
 function friendsView() {
   const so = S.social;
-  const seg = `<div class="seg" role="group" aria-label="Friends sections" style="margin:4px 0 14px">${[['feed', 'Feed'], ['people', so.incoming.length ? `Friends · ${so.incoming.length}` : 'Friends'], ['groups', 'Groups']].map(([k, l]) => `<button data-act="social-seg" data-seg="${k}" aria-pressed="${so.seg === k}">${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg" role="group" aria-label="Friends sections" style="margin:4px 0 14px">${[['feed', 'Feed'], ['people', so.incoming.length ? `Friends · ${so.incoming.length}` : 'Friends'], ['challenges', 'Challenges'], ['groups', 'Groups']].map(([k, l]) => `<button data-act="social-seg" data-seg="${k}" aria-pressed="${so.seg === k}">${l}</button>`).join('')}</div>`;
   let body = '';
   if (!so.loaded && so.loading) body = spinner('Loading your friends');
   else if (so.seg === 'feed') {
@@ -8551,6 +9397,8 @@ function friendsView() {
     ${inc || out ? `<div class="sec"><h2 class="h2">Requests</h2></div><div class="list">${inc}${out}</div>` : ''}
     <div class="sec"><h2 class="h2">Friends</h2><span class="small mut">${so.friends.length}</span></div>
     ${so.friends.length ? `<div class="list">${so.friends.map(friendRow).join('')}</div>` : '<div class="card empty" style="padding:22px">No friends yet. Send a request using their username.</div>'}`;
+  } else if (so.seg === 'challenges') {
+    body = challengesHtml();
   } else {
     const mine = so.groups.filter((g) => g.members.includes(S.uid));
     const others = so.groups.filter((g) => !g.members.includes(S.uid));
@@ -8560,6 +9408,298 @@ function friendsView() {
     ${others.length ? `<div class="sec"><h2 class="h2">Open groups</h2></div><div class="list">${others.map((g) => grow(g, false)).join('')}</div>` : ''}`;
   }
   return `<div class="sec" style="margin-top:6px"><h2 class="h2">Friends</h2><button class="link" data-act="refresh-social">Refresh</button></div>${seg}${body}`;
+}
+
+
+// ---- views_play.js
+// Screens for weekly challenges (Friends > Challenges), shared routes (the Routes screen and its sheets) and the
+// season recap (full-screen cards). Plain script: shares one scope with the other modules after the build.
+
+const playUnit = () => (S.settings && S.settings.unit === 'km' ? 'km' : 'mi');
+const fmtWeek = (week) => {
+  const a = new Date(parseYmd(week)), b = new Date(parseYmd(chWeekEnd(week)));
+  const o = { month: 'short', day: 'numeric', timeZone: 'UTC' };
+  return `${a.toLocaleDateString('en-US', o)} to ${b.toLocaleDateString('en-US', o)}`;
+};
+const chValue = (ch, r, unit) => (ch.kind === 'maint' ? `${fmtNum(r.pts || 0)} pts`
+  : ch.kind === 'most_rides' ? `${r.rides || 0} ${plural(r.rides || 0, 'ride', 'rides')}`
+    : `${fmtDist(r.distM || 0, unit)} ${distUnitLabel(unit)}`);
+
+// ---------------------------------------------------------------- challenges (inside the Friends screen)
+function challengesHtml() {
+  if (!canSocial()) return '<div class="card empty"><h3>Challenges need an account</h3><p>Sign in to challenge your friends.</p></div>';
+  if (!PLAY.ch.list) { loadChallenges().then(() => { if (S.tab === 'friends') render(); }); return spinner('Loading challenges'); }
+  const unit = playUnit();
+  const td = today();
+  const list = PLAY.ch.list;
+  const running = list.filter((c) => chStatus(c, td) !== 'finished');
+  const done = list.filter((c) => chStatus(c, td) === 'finished');
+  const intro = `<div class="card"><b>Weekly challenges</b><p class="small mut" style="margin:6px 0 12px">Race friends or a group to a distance, or see who rides the furthest, rides the most or keeps up with maintenance this week. Rides you record count by themselves.</p>
+    <button class="btn pri block" data-act="ch-new">${ic('trophy')} Start a challenge</button></div>`;
+  const card = (c) => {
+    const st = chStandings(c, PLAY.ch.entries[c.id] || [], td);
+    const mine = st.rows.some((r) => r.uid === S.uid);
+    const who = c.scope === 'group' ? ((S.social.groups.find((g) => g.id === c.groupId) || {}).name || 'A group') : `${(c.invited || []).length + 1} riders`;
+    const status = st.status === 'upcoming' ? '<span class="pill coming">Starts Monday</span>' : st.status === 'active' ? '<span class="pill due">This week</span>' : '<span class="pill unset">Finished</span>';
+    const rows = st.rows.slice(0, 8).map((r) => `<div class="chrow${r.uid === S.uid ? ' me' : ''}"><span class="chrank">${st.winners.includes(r.uid) ? ic('trophy') : r.rank}</span><span class="grow ell">${esc(r.uid === S.uid ? 'You' : riderName(r.uid))}</span><b>${esc(chValue(c, r, unit))}</b><div class="bar"><i style="width:${Math.round((r.progress || 0) * 100)}%;background:var(--acc)"></i></div></div>`).join('');
+    const winLine = st.winners.length ? `<p class="small" style="margin-top:8px;color:var(--good)">${esc(st.winners.map((u) => (u === S.uid ? 'You' : riderName(u))).join(' and '))} ${st.winners.length > 1 ? 'share the win' : (st.winners[0] === S.uid ? 'win' : 'wins')}${c.kind === 'first_to' ? '' : ' this week'}.</p>` : '';
+    const actions = [];
+    if (!mine && st.status !== 'finished') actions.push(`<button class="btn pri sm" data-act="ch-join" data-id="${esc(c.id)}">Join</button>`);
+    if (mine && st.status !== 'finished' && c.owner !== S.uid) actions.push(`<button class="btn ghost sm" data-act="ch-leave" data-id="${esc(c.id)}">Leave</button>`);
+    if (c.owner === S.uid) actions.push(`<button class="btn ghost sm" data-act="ch-del-ask" data-id="${esc(c.id)}">Delete</button>`);
+    return `<div class="card chcard">
+      <div class="row sb" style="gap:8px"><b class="ell">${esc(c.title)}</b>${status}</div>
+      <div class="small mut" style="margin-top:2px">${esc(CH_KINDS[c.kind].label)} · ${esc(fmtWeek(c.week))} · ${esc(who)} · started by ${esc(c.owner === S.uid ? 'you' : riderName(c.owner))}</div>
+      <div class="chrows">${rows || '<p class="small mut">Nobody has joined yet.</p>'}</div>${winLine}
+      ${actions.length ? `<div class="row" style="gap:8px;margin-top:10px;justify-content:flex-end">${actions.join('')}</div>` : ''}
+    </div>`;
+  };
+  return `${intro}
+  <div class="sec"><h2 class="h2">This week and next</h2></div>${running.length ? running.map(card).join('') : '<div class="card empty" style="padding:18px">No challenges running. Start one!</div>'}
+  ${done.length ? `<div class="sec"><h2 class="h2">Finished</h2></div>${done.map(card).join('')}` : ''}
+  <p class="tiny faint" style="margin-top:12px">Distances come from rides recorded in MotoTrack. Joining a challenge shows the other riders in it your distance and number of rides for that week (or your maintenance points), nothing else. Ride safely: a challenge is never worth a risk.</p>`;
+}
+
+function openChallengeSheet(form = {}) {
+  const unit = playUnit();
+  const f = { kind: 'first_to', goal: CH_GOALS[unit][2], week: weekStart(today()), scope: 'friends', invited: [], groupId: '', title: '', ...form };
+  UI.chForm = f;
+  const friends = S.social.friends || [];
+  const groups = (S.social.groups || []).filter((g) => g.members.includes(S.uid));
+  const kinds = Object.values(CH_KINDS).map((k) => `<button class="chip" data-act="chf-kind" data-k="${k.key}" aria-pressed="${f.kind === k.key}">${esc(k.label)}</button>`).join('');
+  const goals = f.kind === 'first_to' ? `<div class="field"><label for="chf-goal">Distance (${unit})</label><div class="chips">${CH_GOALS[unit].map((g) => `<button class="chip" data-act="chf-goal" data-g="${g}" aria-pressed="${Number(f.goal) === g}">${g}</button>`).join('')}</div><input type="number" id="chf-goal" inputmode="numeric" min="5" max="5000" value="${esc(f.goal)}"></div>` : '';
+  const thisWeek = weekStart(today()), nextWeek = addDays(thisWeek, 7);
+  const weeks = `<div class="field"><label>Week</label><div class="seg" role="group">${[[thisWeek, 'This week'], [nextWeek, 'Next week']].map(([w, l]) => `<button data-act="chf-week" data-w="${w}" aria-pressed="${f.week === w}">${l} <span class="tiny">${esc(fmtWeek(w))}</span></button>`).join('')}</div></div>`;
+  const scope = `<div class="field"><label>Who</label><div class="seg" role="group"><button data-act="chf-scope" data-s="friends" aria-pressed="${f.scope === 'friends'}">Friends</button><button data-act="chf-scope" data-s="group" aria-pressed="${f.scope === 'group'}">A group</button></div></div>`;
+  const pick = f.scope === 'group'
+    ? (groups.length ? `<div class="field"><label for="chf-group">Group</label><select id="chf-group">${groups.map((g) => `<option value="${esc(g.id)}" ${f.groupId === g.id ? 'selected' : ''}>${esc(g.name)} (${g.members.length})</option>`).join('')}</select></div>` : '<p class="small mut">You are not in a group yet. Start one on the Groups tab.</p>')
+    : (friends.length ? `<div class="list chpick">${friends.map((u) => `<label class="item"><input type="checkbox" class="chf-friend" value="${esc(u)}" ${f.invited.includes(u) ? 'checked' : ''}><span class="grow">${esc(riderName(u))}</span></label>`).join('')}</div>` : '<p class="small mut">Add friends first (Friends tab), then challenge them.</p>');
+  openSheet({
+    title: 'New challenge',
+    body: `<div id="sheetErr"></div><div class="field"><label>Kind</label><div class="chips">${kinds}</div></div>${goals}${weeks}${scope}${pick}
+      <div class="field"><label for="chf-title">Name (optional)</label><input type="text" id="chf-title" maxlength="60" placeholder="${esc(defaultTitle(f.kind, f.kind === 'first_to' ? Number(f.goal) * (unit === 'km' ? 1000 : 1609.344) : null, unit))}" value="${esc(f.title)}"></div>`,
+    footer: '<button class="btn ghost" data-act="close-sheet">Cancel</button><button class="btn pri" data-act="ch-create">Start</button>',
+  });
+}
+// keeps what was typed when the sheet is redrawn
+function readChallengeForm() {
+  const f = { ...(UI.chForm || {}) };
+  const g = document.getElementById('chf-goal'); if (g) f.goal = g.value;
+  const t = document.getElementById('chf-title'); if (t) f.title = t.value;
+  const gr = document.getElementById('chf-group'); if (gr) f.groupId = gr.value;
+  const boxes = document.querySelectorAll('.chf-friend');
+  if (boxes.length) f.invited = [...boxes].filter((b) => b.checked).map((b) => b.value);
+  return f;
+}
+
+// ---------------------------------------------------------------- the Routes screen
+function routeCardSvg(r, w = 320, h = 120) {
+  return routeSvg(r.segs || [], w, h);
+}
+function routesView() {
+  const back = `<div class="sec" style="margin-top:6px"><h2 class="h2">Routes</h2><button class="link" data-act="tab" data-tab="home">Done</button></div>`;
+  if (PLAY.routes.list == null) loadRoutes().then(() => { if (S.tab === 'routes') render(); });
+  const unit = playUnit();
+  const head = `<div class="card"><p class="small mut" style="margin-bottom:10px">Roads other riders enjoyed, with photo pins along the way. To share your own, record a ride, then tap <b>Share this route</b>.</p>
+    <div class="seg" role="group" aria-label="Which routes"><button data-act="rt-near" data-on="0" aria-pressed="${!PLAY.routes.near}">Newest</button><button data-act="rt-near" data-on="1" aria-pressed="${PLAY.routes.near}">Near me</button></div></div>`;
+  let body;
+  if (PLAY.routes.loading || PLAY.routes.list == null) body = spinner('Loading routes');
+  else if (!PLAY.routes.list.length) body = `<div class="card empty" style="padding:18px">${PLAY.routes.near ? 'No shared routes near you yet. Be the first!' : 'No routes shared yet. Be the first!'}</div>`;
+  else {
+    body = PLAY.routes.list.map((r) => `<button class="card rtcard" data-act="rt-open" data-uid="${esc(r.uid)}" data-id="${esc(r.id)}">
+      <div class="row sb" style="gap:8px"><b class="ell">${esc(r.title)}</b>${r.uid === S.uid ? `<span class="pill unset">${esc(ROUTE_VIS[r.vis] || '')}</span>` : ''}</div>
+      <div class="routebox">${routeCardSvg(r)}</div>
+      <div class="small mut" style="margin-top:6px">${esc(r.uid === S.uid ? 'You' : riderName(r.uid))} · ${fmtDist(r.distM, unit)} ${distUnitLabel(unit)}${r.area ? ` · ${esc(r.area)}` : ''}${(r.pins || []).length ? ` · ${(r.pins || []).length} ${plural((r.pins || []).length, 'pin', 'pins')}` : ''}${PLAY.routes.pos && r.start ? ` · ${esc(exploreWhere(r.start[0], r.start[1], unit))}` : ''}</div>
+      ${(r.tags || []).length ? `<div class="chips" style="margin-top:6px">${r.tags.map((t) => `<span class="pill coming">${esc(t)}</span>`).join('')}</div>` : ''}
+    </button>`).join('');
+  }
+  return `${back}${head}${PLAY.routes.err ? `<div class="banner bad">${ic('alert')}<div>${esc(PLAY.routes.err)}</div></div>` : ''}<div class="stack" style="gap:12px;margin-top:12px">${body}</div>
+  <p class="tiny faint" style="margin-top:16px">Routes are shared by riders. Roads change: obey signs, closures and local laws, and ride within your limits. Report anything that does not belong.</p>`;
+}
+
+// the route drawn with its pins; for its own rider, a tap adds a pin
+function routeMapSvg(r, { tappable = false, w = 320, h = 220 } = {}) {
+  const p = routePath(r.segs || [], w, h, 14);
+  const proj = mapProjector(r.segs || [], w, h, 14);
+  if (!p || !proj) return '<div class="small mut" style="padding:16px">No route to show.</div>';
+  const pins = (r.pins || []).map((pn, i) => { const [x, y] = proj.toXY([pn.lat, pn.lon]); return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="var(--acc)" stroke="var(--bg)" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--on-acc)">${i + 1}</text></g>`; }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" class="routemap${tappable ? ' tappable' : ''}" role="img" aria-label="Map of the route" ${tappable ? `data-act="rt-map-tap" data-id="${esc(r.id)}" data-w="${w}" data-h="${h}"` : ''}>
+    <path d="${p.d}" fill="none" stroke="var(--acc)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${p.start[0]}" cy="${p.start[1]}" r="5.5" fill="var(--good)" stroke="var(--bg)" stroke-width="2"/><circle cx="${p.end[0]}" cy="${p.end[1]}" r="5.5" fill="var(--over)" stroke="var(--bg)" stroke-width="2"/>${pins}</svg>`;
+}
+
+function openRouteSheet(uid, id) {
+  const r = findRoute(uid, id);
+  if (!r) { toast('That route is gone.'); return; }
+  const mine = uid === S.uid;
+  const unit = playUnit();
+  for (const pn of r.pins || []) if (pn.photo) loadPinPhoto(uid, pn.id);
+  const pinRows = (r.pins || []).map((pn, i) => {
+    const key = `${uid}/${pn.id}`;
+    const url = PLAY.routes.photos[key];
+    return `<div class="pinrow"><span class="exnum">${i + 1}</span><div class="grow">
+      ${pn.photo ? `<img class="pinimg" alt="Photo at pin ${i + 1}" data-pinphoto="${esc(key)}" ${url ? `src="${esc(url)}"` : 'hidden'}>` : ''}
+      <div class="small">${esc(pn.caption || (pn.photo ? '' : 'No photo yet'))}</div>
+      ${mine ? `<div class="row" style="gap:8px;margin-top:6px">${pn.photo ? '' : `<label class="btn sec sm">${ic('camera')} Add photo<input type="file" accept="image/*" hidden data-change="pin-photo" data-route="${esc(r.id)}" data-pin="${esc(pn.id)}"></label>`}<button class="btn ghost sm" data-act="pin-del" data-route="${esc(r.id)}" data-pin="${esc(pn.id)}">Remove</button></div>` : ''}
+    </div></div>`;
+  }).join('');
+  const stops = routeStops(r);
+  const draftPin = UI.pinDraft && UI.pinDraft.route === r.id ? `<div class="card" style="margin-top:10px"><b>New pin</b><div class="field"><label for="pin-cap">Caption (optional)</label><input type="text" id="pin-cap" maxlength="140" placeholder="Best view of the valley"></div>
+      <div class="field"><label class="btn sec block">${ic('camera')} Choose a photo<input type="file" accept="image/*" hidden id="pin-file" data-change="pin-file"></label><div class="tiny faint" id="pin-file-name" style="margin-top:4px">${UI.pinDraft.fileName ? esc(UI.pinDraft.fileName) : 'No photo chosen (optional)'}</div></div>
+      <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn ghost sm" data-act="pin-cancel">Cancel</button><button class="btn pri sm" data-act="pin-save" data-route="${esc(r.id)}">Add pin</button></div></div>` : '';
+  openSheet({
+    title: r.title,
+    full: true,
+    body: `<div id="sheetErr"></div>
+      <div class="small mut">${esc(mine ? 'You' : riderName(uid))} · ${fmtDist(r.distM, unit)} ${distUnitLabel(unit)}${r.area ? ` · ${esc(r.area)}` : ''} · ${esc(new Date(r.createdAt || Date.now()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}${mine ? ` · ${esc(ROUTE_VIS[r.vis])}${r.trimmed ? ', start and end hidden' : ''}` : ''}</div>
+      ${(r.tags || []).length ? `<div class="chips" style="margin-top:6px">${r.tags.map((t) => `<span class="pill coming">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="routebox">${routeMapSvg(r, { tappable: mine })}</div>
+      ${mine ? `<p class="tiny faint" style="margin-top:6px">${(r.pins || []).length >= ROUTE_LIMITS.pins ? `This route has the most pins it can (${ROUTE_LIMITS.pins}).` : 'Tap the route on the map to drop a pin, then add a photo.'}</p>` : ''}
+      ${draftPin}
+      ${r.note ? `<p style="margin-top:12px;white-space:pre-wrap">${esc(r.note)}</p>` : ''}
+      ${(r.pins || []).length ? `<div class="sec"><h2 class="h2">Pins</h2></div><div class="stack" style="gap:10px">${pinRows}</div>` : ''}
+      <div class="stack" style="gap:8px;margin-top:14px">
+        ${stops ? `<button class="btn pri block" data-act="open-link" data-url="${esc(mapsDirUrl(stops))}">${ic('map')} Ride it · directions in Google Maps</button>` : ''}
+        ${mine ? `<button class="btn ghost block" data-act="rt-del-ask" data-id="${esc(r.id)}">Delete this route</button>` : (canReport() ? `<button class="btn ghost block" data-act="report-ask" data-kind="route" data-ref="${esc(`${uid}/${r.id}`)}" data-uid="${esc(uid)}" data-about="${esc(`route: ${r.title}`)}">${ic('flag')} Report</button>` : '')}
+      </div>
+      <p class="tiny faint" style="margin-top:10px">Google Maps plans the turns between the route's start, two points along it and its end, so check it follows the roads you want.</p>`,
+  });
+}
+
+function openShareSheet() {
+  const d = PLAY.routes.draft;
+  if (!d) return;
+  const groups = (S.social.groups || []).filter((g) => g.members.includes(S.uid));
+  const preview = routeForShare(d.segments, { trim: d.trim });
+  const unit = playUnit();
+  openSheet({
+    title: 'Share this route',
+    full: true,
+    body: `<div id="sheetErr"></div>
+      <div class="routebox">${preview ? routeSvg(preview.segs, 320, 160) : '<div class="small mut" style="padding:16px">This ride is too short to share (it needs at least 1 km of route).</div>'}</div>
+      ${preview ? `<p class="small mut" style="margin-top:6px">${fmtDist(preview.distM, unit)} ${distUnitLabel(unit)}${d.pins.length ? ` · ${d.pins.length} ${plural(d.pins.length, 'pin', 'pins')} from your ride${d.trim ? ' (pins near the hidden start and end are left out)' : ''}` : ''}</p>` : ''}
+      <div class="field"><label for="sh-title">Name</label><input type="text" id="sh-title" maxlength="60" placeholder="Saturday canyon loop" value="${esc(d.title)}"></div>
+      <div class="field"><label for="sh-area">Area (optional)</label><input type="text" id="sh-area" maxlength="60" placeholder="Blue Ridge, NC" value="${esc(d.area)}"></div>
+      <div class="field"><label for="sh-note">Note (optional)</label><textarea id="sh-note" maxlength="500" rows="3" placeholder="Fresh asphalt, great coffee stop halfway.">${esc(d.note)}</textarea></div>
+      <div class="field"><label>Tags</label><div class="chips">${ROUTE_TAGS.map((t) => `<button class="chip" data-act="sh-tag" data-t="${esc(t)}" aria-pressed="${d.tags.includes(t)}">${esc(t)}</button>`).join('')}</div></div>
+      <div class="field"><label>Who can see it</label><div class="seg" role="group">${Object.entries(ROUTE_VIS).map(([k, l]) => `<button data-act="sh-vis" data-v="${k}" aria-pressed="${d.vis === k}">${esc(l)}</button>`).join('')}</div>
+        ${d.vis === 'group' ? (groups.length ? `<select id="sh-group" style="margin-top:8px">${groups.map((g) => `<option value="${esc(g.id)}" ${d.groupId === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : '<p class="small mut" style="margin-top:6px">You are not in a group yet.</p>') : ''}</div>
+      <label class="item" style="align-items:flex-start"><input type="checkbox" id="sh-trim" data-act="sh-trim" ${d.trim ? 'checked' : ''}><span class="grow"><b>Hide where it starts and ends</b><br><span class="small mut">Takes about 400 m off each end. Your route starts and ends exactly where you recorded it, so if that is your home, turn this on.</span></span></label>`,
+    footer: '<button class="btn ghost" data-act="close-sheet">Cancel</button><button class="btn pri" data-act="sh-post">Share</button>',
+  });
+}
+function readShareForm() {
+  const d = PLAY.routes.draft;
+  if (!d) return null;
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (v('sh-title') != null) d.title = v('sh-title');
+  if (v('sh-area') != null) d.area = v('sh-area');
+  if (v('sh-note') != null) d.note = v('sh-note');
+  if (v('sh-group') != null) d.groupId = v('sh-group');
+  const trim = document.getElementById('sh-trim'); if (trim) d.trim = trim.checked;
+  if (d.vis === 'group' && !d.groupId) { const g = (S.social.groups || []).find((x) => x.members.includes(S.uid)); d.groupId = g ? g.id : ''; }
+  return d;
+}
+
+// ---------------------------------------------------------------- season settings
+function openSeasonSheet() {
+  const s = normSeason(S.settings.season);
+  const opts = (sel) => MONTH_NAMES.map((m, i) => `<option value="${i + 1}" ${sel === i + 1 ? 'selected' : ''}>${m}</option>`).join('');
+  openSheet({
+    title: 'Your riding season',
+    body: `<div id="sheetErr"></div><p class="small mut" style="margin-bottom:12px">Your season recap covers these months. It opens on the first day of the last month and stays open for 60 days after the season ends.</p>
+      <div class="row" style="gap:12px"><div class="field grow"><label for="ss-start">Starts</label><select id="ss-start">${opts(s.start)}</select></div><div class="field grow"><label for="ss-end">Ends</label><select id="ss-end">${opts(s.end)}</select></div></div>
+      <p class="tiny faint">A season can cross the new year, for example October to March.</p>`,
+    footer: '<button class="btn ghost" data-act="close-sheet">Cancel</button><button class="btn pri" data-act="season-save">Save</button>',
+  });
+}
+
+// ---------------------------------------------------------------- the recap
+function recapCardHtml() {
+  const season = seasonForRecap(S.settings.season, today());
+  if (season.phase !== 'open') return '';
+  return `<button class="card recapcta" data-act="recap-open"><span class="grow"><b>Your ${esc(season.label)} season, wrapped</b><br><span class="small">Your rides, your wrenching, your season. Tap to see it.</span></span>${ic('chev')}</button>`;
+}
+
+function recapSlides(r) {
+  const unit = playUnit();
+  const dist = (m) => `${fmtNum(Math.round(mToUnit(m, unit)))}`;
+  const so = r.season.phase === 'in-progress';
+  const slides = [];
+  slides.push({ cls: 'rc1', html: `<div class="rcsmall">MotoTrack</div><div class="rcbig">Your ${esc(r.season.label)} season${so ? ', so far' : ''}</div><div class="rcline">Let's look back at the riding.</div>` });
+  if (r.rides) {
+    slides.push({ cls: 'rc2', html: `<div class="rcsmall">You rode</div><div class="rchuge">${dist(r.distM)}</div><div class="rcbig">${distUnitLabel(unit) === 'mi' ? 'miles' : 'kilometres'}</div><div class="rcline">That is ${esc(r.compare)}.</div>` });
+    slides.push({ cls: 'rc3', html: `<div class="rcsmall">Across</div><div class="rchuge">${r.rides}</div><div class="rcbig">${plural(r.rides, 'ride', 'rides')}</div><div class="rcline">and ${r.movingMs >= 5400000 ? `${fmtNum(Math.round(r.movingMs / 3600000))} hours` : `${Math.max(1, Math.round(r.movingMs / 60000))} minutes`} in the saddle.</div>` });
+    if (r.bestMonth) {
+      const max = Math.max(...r.months.map((m) => m.distM), 1);
+      const bars = r.months.map((m) => `<div class="rcbar${m === r.bestMonth ? ' top' : ''}"><i style="height:${Math.max(3, Math.round((m.distM / max) * 100))}%"></i><span>${esc(m.name.slice(0, 1))}</span></div>`).join('');
+      slides.push({ cls: 'rc4', html: `<div class="rcsmall">Your biggest month</div><div class="rcbig">${esc(r.bestMonth.name)}</div><div class="rcbars">${bars}</div><div class="rcline">${dist(r.bestMonth.distM)} ${distUnitLabel(unit)} in ${r.bestMonth.rides} ${plural(r.bestMonth.rides, 'ride', 'rides')}.${r.favDay ? ` Your favourite day to ride: ${esc(r.favDay)}.` : ''}</div>` });
+    }
+    if (r.longest) slides.push({ cls: 'rc5', html: `<div class="rcsmall">Your longest ride</div><div class="rchuge">${dist(r.longest.distM)}</div><div class="rcbig">${distUnitLabel(unit)}</div><div class="rcline">on ${esc(fmtDate(r.longest.ymd))}.</div>` });
+    if (r.topBike && r.topBike.name) slides.push({ cls: 'rc6', html: `<div class="rcsmall">Your ride of the season</div><div class="rcbig">${esc(r.topBike.name)}</div><div class="rcline">${dist(r.topBike.distM)} ${distUnitLabel(unit)} together.</div>` });
+    if (r.leanMax != null) slides.push({ cls: 'rc2', html: `<div class="rcsmall">Deepest lean</div><div class="rchuge">${Math.round(r.leanMax)}°</div><div class="rcline">An estimate from your phone. Keep it smooth out there.</div>` });
+  } else {
+    slides.push({ cls: 'rc2', html: `<div class="rcbig">No rides recorded ${so ? 'yet' : 'this season'}</div><div class="rcline">Start the Ride screen next time you head out, and your recap fills itself in.</div>` });
+  }
+  if (r.services || r.pts) slides.push({ cls: 'rc3', html: `<div class="rcsmall">In the garage</div><div class="rchuge">${r.services}</div><div class="rcbig">${plural(r.services, 'service', 'services')} logged</div><div class="rcline">${r.services ? `${Math.round(r.onTimeShare * 100)}% on schedule, ` : ''}${fmtNum(r.pts)} points earned.</div>` });
+  if (r.challengesJoined || r.routesShared) {
+    const bits = [];
+    if (r.challengesJoined) bits.push(`${r.challengesJoined} ${plural(r.challengesJoined, 'challenge', 'challenges')} joined, ${r.challengesWon} won`);
+    if (r.routesShared) bits.push(`${r.routesShared} ${plural(r.routesShared, 'route', 'routes')} shared${r.pinsDropped ? ` with ${r.pinsDropped} ${plural(r.pinsDropped, 'pin', 'pins')}` : ''}`);
+    slides.push({ cls: 'rc4', html: `<div class="rcsmall">With your riding friends</div><div class="rcbig">${esc(bits.join('. '))}.</div>` });
+  }
+  slides.push({ cls: 'rc6', html: `<div class="rcsmall">Your season's title</div><div class="rcbig">You are</div><div class="rchuge rcname">${esc(r.persona.name)}</div><div class="rcline">${esc(r.persona.line)}</div>` });
+  slides.push({ cls: 'rc1', last: true, html: `<div class="rcsmall">${esc(r.season.label)}${so ? ' so far' : ''}</div><div class="rcbig">${esc(r.persona.name)}</div>
+    <div class="rcgrid"><div><b>${dist(r.distM)}</b><span>${distUnitLabel(unit)}</span></div><div><b>${r.rides}</b><span>rides</span></div><div><b>${r.longest ? dist(r.longest.distM) : 0}</b><span>longest</span></div><div><b>${r.services}</b><span>services</span></div></div>
+    <div class="rcbtns"><button class="btn pri" data-act="recap-share">Share</button>${isNative() ? '' : '<button class="btn sec" data-act="recap-image">Save image</button>'}</div>` });
+  return slides;
+}
+
+function renderRecap() {
+  let root = document.getElementById('recapRoot');
+  if (!PLAY.recap.open) { if (root) root.remove(); return; }
+  if (!root) { root = document.createElement('div'); root.id = 'recapRoot'; document.body.appendChild(root); }
+  const r = PLAY.recap.data;
+  if (!r) { root.innerHTML = `<div class="recap rc1"><div class="rcbody">${spinner('Putting your season together')}</div></div>`; return; }
+  const slides = recapSlides(r);
+  const i = Math.max(0, Math.min(slides.length - 1, PLAY.recap.slide));
+  const s = slides[i];
+  root.innerHTML = `<div class="recap ${s.cls}" role="dialog" aria-modal="true" aria-label="Season recap">
+    <div class="rcprog">${slides.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>
+    <button class="iconbtn rcclose" data-act="recap-close" aria-label="Close">${ic('x')}</button>
+    ${s.last ? '' : '<button class="rcnav prev" data-act="recap-prev" aria-label="Previous"></button><button class="rcnav next" data-act="recap-next" aria-label="Next"></button>'}
+    <div class="rcbody">${s.html}</div>
+    ${s.last ? '<button class="link rcback" data-act="recap-prev">Back</button>' : ''}
+  </div>`;
+}
+
+async function openRecap() {
+  PLAY.recap.open = true;
+  PLAY.recap.slide = 0;
+  renderRecap();
+  await loadRecap();
+  renderRecap();
+}
+
+// A simple picture of the last card, for "Save image" in a browser.
+function recapImage(r) {
+  const unit = playUnit();
+  const c = document.createElement('canvas');
+  c.width = 1080; c.height = 1350;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 1080, 1350);
+  grad.addColorStop(0, '#ff6b2c'); grad.addColorStop(1, '#3b1c66');
+  g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
+  g.fillStyle = '#fff';
+  g.font = '700 54px sans-serif'; g.fillText('MOTOTRACK', 80, 140);
+  g.font = '500 44px sans-serif'; g.fillText(`${r.season.label} season`, 80, 210);
+  g.font = '800 96px sans-serif'; g.fillText(r.persona.name, 80, 380);
+  const stat = (y, big, small) => { g.font = '800 120px sans-serif'; g.fillText(big, 80, y); g.font = '500 44px sans-serif'; g.fillText(small, 80, y + 60); };
+  stat(600, fmtNum(Math.round(mToUnit(r.distM, unit))), unit === 'km' ? 'kilometres' : 'miles');
+  stat(830, String(r.rides), r.rides === 1 ? 'ride' : 'rides');
+  stat(1060, r.longest ? String(Math.round(mToUnit(r.longest.distM, unit))) : '0', `${unit} longest ride`);
+  g.font = '500 36px sans-serif'; g.fillText(`${r.services} services logged · ${fmtNum(r.pts)} points`, 80, 1250);
+  return c.toDataURL('image/png');
 }
 
 
@@ -8607,6 +9747,8 @@ async function rideStart() {
   }
   RIDE.rec = new TripRecorder();
   RIDE.rec.start(Date.now());
+  RIDE.last = null;
+  PLAY.pins = [];
   RIDE.status = 'recording';
   RIDE.result = null;
   RIDE.saved = null;
@@ -8625,6 +9767,7 @@ function rideOnFix(pos) {
   if (!RIDE.rec || RIDE.status !== 'recording') return;
   const c = pos.coords;
   RIDE.rec.addFix({ t: pos.timestamp || Date.now(), lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed });
+  if (c.accuracy == null || c.accuracy <= 50) RIDE.last = { lat: c.latitude, lon: c.longitude, speed: c.speed, t: Date.now() };
   RIDE.err = '';
 }
 function rideOnGeoError(e) {
@@ -8676,7 +9819,10 @@ async function rideStop() {
   RIDE.status = 'done';
   RIDE.result = out;
   RIDE.saved = null;
-  if (tripIsWorthSaving(out.summary)) RIDE.saved = await rideSave(out);
+  if (tripIsWorthSaving(out.summary)) {
+    RIDE.saved = await rideSave(out);
+    if (RIDE.saved) playOnRide({ ...out.summary, leanMaxDeg: isPro() ? out.summary.leanMaxDeg : null });
+  }
   render();
 }
 
@@ -8775,6 +9921,19 @@ function rideBannerHtml() {
   if (!rideActive() || S.tab === 'ride') return '';
   return `<button class="banner info" style="width:100%;text-align:left;font:inherit;margin-top:8px" data-act="tab" data-tab="ride">${ic('gauge')}<div><b>${RIDE.status === 'paused' ? 'Ride paused.' : 'Recording a ride.'}</b> Tap to open it.</div></button>`;
 }
+const rideHasRoute = (route) => Array.isArray(route) && route.some((seg) => Array.isArray(seg) && seg.length >= 2);
+
+// A pin where the rider is now, only when stopped (never while moving).
+function rideDropPin() {
+  const f = RIDE.last;
+  if (!f || Date.now() - f.t > 60000) { toast('Waiting for a GPS position. Try again in a moment.'); return; }
+  if (RIDE.status === 'recording' && f.speed != null && f.speed > 2) { toast('Stop safely first, then drop the pin.'); return; }
+  if (PLAY.pins.length >= ROUTE_LIMITS.pins) { toast(`Up to ${ROUTE_LIMITS.pins} pins per route.`); return; }
+  PLAY.pins.push({ id: newId('pn'), lat: f.lat, lon: f.lon, at: Date.now() });
+  toast('Pin dropped. Add a photo when you share the route.');
+  render();
+}
+
 function rideTick() {
   const box = document.getElementById('rideLive');
   if (box && S.tab === 'ride') box.innerHTML = rideLiveHtml();
@@ -8824,6 +9983,7 @@ function rideView() {
     return `${back}${err}
     <div class="banner info">${ic('info')}<div>${paused ? 'Paused. Nothing is recorded until you resume.' : 'Recording. Keep MotoTrack open with the screen on. Do not use the phone while you are moving.'}</div></div>
     <div id="rideLive">${rideLiveHtml()}</div>
+    <button class="btn ghost block" style="margin-top:12px" data-act="ride-pin">${ic('flag')} Drop a pin here${PLAY.pins.length ? ` · ${PLAY.pins.length} dropped` : ''}</button>
     <div class="actions" style="grid-template-columns:1fr 1fr;margin-top:16px">${paused ? '<button class="btn sec" data-act="ride-resume">Resume</button>' : '<button class="btn sec" data-act="ride-pause">Pause</button>'}<button class="btn danger" data-act="ride-stop">Stop and save</button></div>`;
   }
 
@@ -8839,6 +9999,7 @@ function rideView() {
     ${!pro && worth ? `<div class="banner info">${ic('info')}<div>Free accounts keep the basics of the latest ride. <b>Gold</b> keeps every ride with its route map, lean angle and personal records.</div></div><button class="btn sec block" data-act="open-pro" data-feature="history">See what Gold adds</button>` : ''}
     <div class="stack" style="gap:10px;margin-top:14px">
       ${plan ? `<button class="btn pri block" data-act="ride-odo" data-id="${esc(saved.id)}">Add ${fmtDist(saved.distM, unit)} ${distUnitLabel(unit)} to my odometer (${fmtNum(plan.from)} to ${fmtNum(plan.to)})</button>` : ''}
+      ${worth && rideHasRoute(RIDE.result.route) ? `<button class="btn sec block" data-act="ride-share">${ic('map')} Share this route${PLAY.pins.length ? ` (${PLAY.pins.length} ${plural(PLAY.pins.length, 'pin', 'pins')})` : ''}</button>` : ''}
       <button class="btn sec block" data-act="ride-again">New ride</button>
       ${saved ? `<button class="btn ghost block" data-act="ride-del" data-id="${esc(saved.id)}">Delete this ride</button>` : ''}
     </div>`;
@@ -8872,7 +10033,7 @@ function openRideTripSheet(id) {
   if (!t) return;
   const plan = rideOdoPlan(t);
   const render1 = (route) => `${rideTripCard(t, { showRoute: true, route })}
-  <div class="stack" style="gap:10px;margin-top:12px">${plan ? `<button class="btn pri block" data-act="ride-odo" data-id="${esc(t.id)}">Add ${fmtDist(t.distM, t.unit || 'mi')} ${distUnitLabel(t.unit || 'mi')} to my odometer</button>` : ''}<button class="btn ghost block" data-act="ride-del-ask" data-id="${esc(t.id)}">Delete this ride</button></div>`;
+  <div class="stack" style="gap:10px;margin-top:12px">${plan ? `<button class="btn pri block" data-act="ride-odo" data-id="${esc(t.id)}">Add ${fmtDist(t.distM, t.unit || 'mi')} ${distUnitLabel(t.unit || 'mi')} to my odometer</button>` : ''}${rideHasRoute(route) ? `<button class="btn sec block" data-act="trip-share" data-id="${esc(t.id)}">${ic('map')} Share this route</button>` : ''}<button class="btn ghost block" data-act="ride-del-ask" data-id="${esc(t.id)}">Delete this ride</button></div>`;
   openSheet({ title: 'Ride', body: render1(null), full: true });
   S.repo.getRoute(id).then((route) => { const b = document.getElementById('sheetBody'); if (b && sheetOpen()) b.innerHTML = render1(route); }).catch(() => {});
 }
@@ -9800,7 +10961,7 @@ function render() {
   }
   $('#top').innerHTML = topHtml();
   $('#nav').innerHTML = tabsHtml();
-  const html = { home: homeView, maint: maintView, board: boardView, friends: friendsView, garage: garageView, ride: rideView, explore: exploreView }[S.tab]();
+  const html = { home: homeView, maint: maintView, board: boardView, friends: friendsView, garage: garageView, ride: rideView, explore: exploreView, routes: routesView }[S.tab]();
   view.innerHTML = rideBannerHtml() + html;
   view.scrollTop = lastTab === S.tab ? keep : 0;
   lastTab = S.tab;
@@ -9905,6 +11066,105 @@ A['ex-range'] = (el) => { EX.range = +el.dataset.i; if (EX.pos && isDiamond()) e
 A['ex-loop'] = (el) => { EX.loop = +el.dataset.i; EX.skip = []; if (EX.pos && isDiamond()) exploreLoad(); else render(); };
 A['ex-loop-next'] = (el) => { EX.skip.push(el.dataset.id); render(); };
 A['ex-loop-reset'] = () => { EX.skip = []; render(); };
+
+// ---- weekly challenges
+A['ch-new'] = () => openChallengeSheet();
+A['chf-kind'] = (el) => openChallengeSheet({ ...readChallengeForm(), kind: el.dataset.k });
+A['chf-goal'] = (el) => openChallengeSheet({ ...readChallengeForm(), goal: Number(el.dataset.g) });
+A['chf-week'] = (el) => openChallengeSheet({ ...readChallengeForm(), week: el.dataset.w });
+A['chf-scope'] = (el) => openChallengeSheet({ ...readChallengeForm(), scope: el.dataset.s });
+A['ch-create'] = async () => {
+  const f = readChallengeForm();
+  const r = await createChallenge({ kind: f.kind, goal: f.goal, week: f.week, title: f.title, who: f.scope === 'group' ? { scope: 'group', groupId: f.groupId || ((S.social.groups.find((g) => g.members.includes(S.uid)) || {}).id) } : { scope: 'friends', invited: f.invited } });
+  if (!r.ok) return setErr(r.error);
+  closeSheet(true); toast('Challenge started. Your friends can join from their Challenges tab.'); render();
+};
+A['ch-join'] = async (el) => { const r = await joinChallenge(el.dataset.id); if (!r.ok) toast(r.error); else toast('You are in. Rides you record count by themselves.'); render(); };
+A['ch-leave'] = async (el) => { const r = await leaveChallenge(el.dataset.id); if (!r.ok) toast(r.error); render(); };
+A['ch-del-ask'] = (el) => openConfirm({ title: 'Delete this challenge?', text: 'It disappears for everyone in it, with its standings.', label: 'Delete', act: 'ch-del', attrs: { id: el.dataset.id } });
+A['ch-del'] = async (el) => { const r = await deleteChallenge(el.dataset.id); closeSheet(true); if (!r.ok) toast(r.error); render(); };
+
+// ---- shared routes
+A['rt-near'] = async (el) => {
+  const on = el.dataset.on === '1';
+  if (on && !PLAY.routes.pos) {
+    try { PLAY.routes.pos = await exploreLocate(); } catch (e) { toast(e && e.code ? rideGeoMessage(e) : 'This phone or browser does not share its location.'); return; }
+  }
+  PLAY.routes.near = on; PLAY.routes.list = null; render();
+  await loadRoutes(true); render();
+};
+A['rt-open'] = (el) => { UI.pinDraft = null; openRouteSheet(el.dataset.uid, el.dataset.id); };
+A['rt-map-tap'] = (el, ev) => {
+  const r = findRoute(S.uid, el.dataset.id);
+  if (!r || (r.pins || []).length >= ROUTE_LIMITS.pins) return;
+  const box = el.getBoundingClientRect();
+  const w = Number(el.dataset.w), h = Number(el.dataset.h);
+  const x = ((ev.clientX - box.left) / box.width) * w, y = ((ev.clientY - box.top) / box.height) * h;
+  const p = mapProjector(r.segs, w, h, 14).nearest(x, y);
+  if (!p) return;
+  UI.pinDraft = { route: r.id, lat: p[0], lon: p[1], file: null, fileName: '' };
+  openRouteSheet(S.uid, r.id);
+};
+A['pin-cancel'] = (el) => { const id = UI.pinDraft && UI.pinDraft.route; UI.pinDraft = null; if (id) openRouteSheet(S.uid, id); };
+A['pin-save'] = async (el) => {
+  const d = UI.pinDraft;
+  if (!d) return;
+  el.disabled = true;
+  const r = await addRoutePin(el.dataset.route, { lat: d.lat, lon: d.lon, caption: val('pin-cap'), file: d.file });
+  UI.pinDraft = null;
+  openRouteSheet(S.uid, el.dataset.route);
+  if (!r.ok) setErr(r.error); else toast('Pin added.');
+};
+A['pin-del'] = async (el) => { const r = await deleteRoutePin(el.dataset.route, el.dataset.pin); openRouteSheet(S.uid, el.dataset.route); if (r && !r.ok && r.error) setErr(r.error); };
+A['rt-del-ask'] = (el) => openConfirm({ title: 'Delete this route?', text: 'The route, its pins and their photos are removed for everyone.', label: 'Delete', act: 'rt-del', attrs: { id: el.dataset.id } });
+A['rt-del'] = async (el) => { const r = await deleteSharedRoute(el.dataset.id); closeSheet(true); toast(r.ok ? 'Route deleted.' : r.error); render(); };
+A['ride-pin'] = () => rideDropPin();
+A['ride-share'] = () => { if (!RIDE.result) return; startRouteShare(RIDE.result.route, { pins: PLAY.pins }); openShareSheet(); };
+A['trip-share'] = async (el) => { const route = await S.repo.getRoute(el.dataset.id); if (!rideHasRoute(route)) { toast('This ride has no route to share.'); return; } startRouteShare(route); openShareSheet(); };
+A['sh-tag'] = (el) => { const d = readShareForm(); if (!d) return; const t = el.dataset.t; d.tags = d.tags.includes(t) ? d.tags.filter((x) => x !== t) : [...d.tags, t].slice(0, 4); openShareSheet(); };
+A['sh-vis'] = (el) => { const d = readShareForm(); if (!d) return; d.vis = el.dataset.v; openShareSheet(); };
+A['sh-trim'] = () => { readShareForm(); openShareSheet(); };
+A['sh-post'] = async (el) => {
+  const d = readShareForm();
+  if (!d) return;
+  el.disabled = true;
+  const r = await postRouteShare();
+  el.disabled = false;
+  if (!r.ok) return setErr(r.error);
+  PLAY.pins = [];
+  closeSheet(true);
+  toast('Route shared.');
+  S.tab = 'routes';
+  PLAY.routes.near = false;
+  await loadRoutes(true);
+  if (!findRoute(S.uid, r.route.id)) PLAY.routes.list = [r.route, ...(PLAY.routes.list || [])];
+  render();
+  openRouteSheet(S.uid, r.route.id);
+};
+
+// ---- season and recap
+A['season-open'] = () => openSeasonSheet();
+A['season-save'] = async () => { const r = await setSeason(val('ss-start'), val('ss-end')); if (!r.ok) return setErr(r.error); closeSheet(true); toast('Season saved.'); render(); };
+A['recap-open'] = () => openRecap();
+A['recap-close'] = () => { PLAY.recap.open = false; renderRecap(); };
+A['recap-next'] = () => { PLAY.recap.slide++; renderRecap(); };
+A['recap-prev'] = () => { PLAY.recap.slide = Math.max(0, PLAY.recap.slide - 1); renderRecap(); };
+A['recap-share'] = async () => {
+  const r = PLAY.recap.data;
+  if (!r) return;
+  const unit = playUnit();
+  const text = recapShareText(r, distUnitLabel(unit), (m) => mToUnit(m, unit));
+  if (nativePost({ type: 'share', title: 'My MotoTrack season', text })) return;
+  try { if (navigator.share) { await navigator.share({ title: 'My MotoTrack season', text }); return; } } catch (e) { return; }
+  try { await navigator.clipboard.writeText(text); toast('Copied. Paste it anywhere.'); } catch (e) { toast('Sharing is not available here.'); }
+};
+A['recap-image'] = () => {
+  const r = PLAY.recap.data;
+  if (!r) return;
+  const a = document.createElement('a');
+  a.href = recapImage(r); a.download = `mototrack-season-${r.season.key}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
+};
 A['open-export'] = () => openExportSheet();
 A['open-about'] = () => openAboutSheet();
 A['select-export'] = () => { const b = $('#export-box'); if (b) { b.focus(); b.select(); } };
@@ -10175,6 +11435,16 @@ document.addEventListener('change', async (e) => {
   const t = e.target;
   if (!t) return;
   if (t.dataset && t.dataset.change === 'lg-bike') openLogSheet(t.value);
+  if (t.dataset && t.dataset.change === 'pin-file' && t.files && t.files[0] && UI.pinDraft) {
+    UI.pinDraft.file = t.files[0]; UI.pinDraft.fileName = t.files[0].name || 'Photo chosen';
+    const n = document.getElementById('pin-file-name'); if (n) n.textContent = UI.pinDraft.fileName;
+  }
+  if (t.dataset && t.dataset.change === 'pin-photo' && t.files && t.files[0]) {
+    const file = t.files[0]; t.value = '';
+    const r = await setPinPhoto(t.dataset.route, t.dataset.pin, file);
+    openRouteSheet(S.uid, t.dataset.route);
+    if (!r.ok) setErr(r.error); else toast('Photo added.');
+  }
   if (t.dataset && t.dataset.input === 'lg-prev') updateLogPreview();
   if (t.id === 'photoInput' && t.files && t.files[0]) {
     const id = t.dataset.id || (activeBike() ? activeBike().id : null);
